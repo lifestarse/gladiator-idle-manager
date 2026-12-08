@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Per-item passive effects — registry, compiler, wiring and remote patching.
 
 The vertical slice this covers: a definition in data/item_passives.json becomes
@@ -577,12 +577,13 @@ def test_every_kind_has_a_template_that_formats_in_every_language():
     """t() returns the key on a miss and swallows format errors, so a missing
     or mis-placeholdered template shows up to the player as raw
     "passive_<kind>" instead of raising. This is what catches it."""
-    from game.localization import SUPPORTED_LANGUAGES, get_language, set_language
+    from game.localization import get_language, set_language
+    from game.remote_content.packs import OFFERED
 
     previous = get_language()
     bad = []
     try:
-        for lang in SUPPORTED_LANGUAGES:
+        for _name, lang in OFFERED:
             set_language(lang)
             for kind, kind_def in passives.PASSIVE_KINDS.items():
                 args = {kwarg: "7" for kwarg, _p, _m in kind_def.l10n_args}

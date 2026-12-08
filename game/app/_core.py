@@ -1,4 +1,4 @@
-# Build: 15
+# Build: 17
 """GladiatorIdleApp core."""
 from game.app._shared import *  # noqa: F401,F403
 from game.app._shared import _log
@@ -180,6 +180,13 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
             "lore_screen.kv", "more_screen.kv", "scripts_screen.kv",
         ):
             Builder.load_file(_os.path.join(_kv_dir, _fn))
+        # Only the real app may apply cached remote patches (and raise their
+        # safe-mode marker); arm before the first content load below.
+        try:
+            from game.remote_content import arm_patching
+            arm_patching()
+        except ImportError as exc:
+            _log.warning("[remote] patching unavailable: %s", exc)
         init_language()
         self._init_locale_strings()
         self.engine = GameEngine()
@@ -430,3 +437,8 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
         # never synced must not overwrite the cloud on exit either.
         if self._cloud_autosync_allowed():
             cloud_save_manager.upload_save(save_data)
+        # A clean exit is not a crash under a remote patch: lower the
+        # safe-mode marker even if the 6 s settle timer never fired, or the
+        # next launch would count a strike against a healthy patch.
+        from game.remote_content import confirm_healthy
+        confirm_healthy()
