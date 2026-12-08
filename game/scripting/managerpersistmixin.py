@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """ScriptManager _ManagerPersistMixin — save dicts, import/export, example seeding."""
 from __future__ import annotations
 import json
@@ -108,12 +108,25 @@ class _ManagerPersistMixin:
         }
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
-    def import_program_json(self, text: str) -> str | None:
-        """Append one program from JSON text. Returns error message or None.
+    def _replace_programs(self, new_progs: list[Program]) -> None:
+        """Swap the whole program list, forgetting the old programs' runs
+        (and the unparsed ones kept from the save)."""
+        for old in self.programs:
+            self._forget_program(old)
+        self.programs = []
+        self._unparsed_programs = []
+        for p in new_progs:
+            self.add_program(p)
+
+    def import_program_json(self, text: str, replace: bool = False) -> str | None:
+        """Import one program from JSON text. Returns error message or None.
 
         Accepts either the wrapped form (`{"kind": "...", "program": {...}}`)
         or a raw program dict, so quick paste-friendly export still works.
-        A name clash is resolved by add_program ("Farm" -> "Farm (2)").
+        `replace=False` appends it (a name clash is resolved by add_program:
+        "Farm" -> "Farm (2)"); `replace=True` makes it the only program, the
+        same thing Replace does with a bundle. Globals are left alone: a
+        single program carries none.
         """
         data, err = _parse_json(text)
         if err:
@@ -130,14 +143,17 @@ class _ManagerPersistMixin:
             p = Program.from_dict(raw)
         except _PROGRAM_BUILD_ERRORS as e:
             return f"could not build program: {e}"
-        self.add_program(p)
+        if replace:
+            self._replace_programs([p])
+        else:
+            self.add_program(p)
         return None
 
     def import_all_json(self, text: str, replace: bool = True) -> str | None:
         """Import a bundle. `replace=True` overwrites the program list and
         g_vars; `False` appends programs and merges g_vars (existing keys
-        win). Returns error message or None on success. Either way every
-        imported program goes through add_program, so names stay unique.
+        win). Returns error message or None on success. Imported programs get
+        unique names (add_program), within the bundle and against the programs kept.
         """
         data, err = _parse_json(text)
         if err:
@@ -157,17 +173,13 @@ class _ManagerPersistMixin:
         if not isinstance(new_globals, dict):
             return "bundle g_vars must be an object"
         if replace:
-            self.programs = []
-            self._unparsed_programs = []
+            self._replace_programs(new_progs)
             self.g_vars = dict(new_globals)
         else:
+            for p in new_progs:
+                self.add_program(p)
             for k, v in new_globals.items():
                 self.g_vars.setdefault(k, v)
-        for p in new_progs:
-            self.add_program(p)
-        # invalidate per-program caches that referenced old keys
-        self._tick_accum.clear()
-        self.last_errors.clear()
         return None
 
     def seed_examples_if_needed(self) -> bool:

@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """ScriptManager tests: trigger dispatch, persistence, error isolation."""
 import pytest
 
@@ -158,7 +158,9 @@ def test_error_isolated_per_program():
     ]))
     m.on_battle_end(e)
     assert f.is_active is False
-    assert "bad" in str(m.last_errors)
+    bad, good = m.programs
+    assert m.last_error_for(bad), "the failing program carries its error"
+    assert not m.last_error_for(good), "and only that one"
 
 
 def test_move_program_reorders():

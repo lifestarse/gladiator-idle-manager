@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """AST nodes for the squad scripting mini-language.
 
 All nodes are dataclasses that round-trip via `node_to_dict` / `node_from_dict`.
@@ -22,6 +22,7 @@ Constraints (validated at construction or load):
     - Const types restricted to int|bool|str|None|list (for foreach sources).
 """
 from __future__ import annotations
+import itertools
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -33,6 +34,10 @@ class Trigger:
     ON_TICK = "on_tick"
     ON_DEMAND = "on_demand"
     ALL = (ON_BATTLE_END, ON_TICK, ON_DEMAND)
+    # Triggers that fire on their own once the program is enabled. on_demand
+    # never does — it only runs from an explicit Run — so "enabled" means
+    # "running" exactly for these.
+    AUTO = (ON_BATTLE_END, ON_TICK)
 
 
 BIN_OPS = {"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "and", "or"}
@@ -199,6 +204,10 @@ class Continue(Statement):
 
 # ---------- top-level Program ----------
 
+# Source of Program.uid. itertools.count.__next__ is atomic under the GIL.
+_PROGRAM_UIDS = itertools.count(1)
+
+
 @dataclass
 class Program:
     name: str
@@ -216,6 +225,14 @@ class Program:
     ops_per_sec: int = 10000
     body: list[Statement] = field(default_factory=list)
     g_var_init: dict[str, Any] = field(default_factory=dict)
+    # Runtime identity, never serialized and never compared. The manager keys
+    # its run bookkeeping (last run, last error, tick accumulator) by it, so a
+    # rename or a trigger switch keeps the program's history while two programs
+    # with equal content still keep separate ones. A reload or a
+    # from_dict(to_dict()) copy gets a fresh uid — the bookkeeping it indexes
+    # is in-memory only, so nothing is lost by that.
+    uid: int = field(default_factory=lambda: next(_PROGRAM_UIDS),
+                     init=False, compare=False, repr=False)
 
     def __post_init__(self):
         # The name is the program's identity (ScriptManager hashes it for

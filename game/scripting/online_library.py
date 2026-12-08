@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Online community scripts library — fetch + 24-hour local cache.
 
 This is the Tier-1 implementation discussed in design notes: a single
@@ -89,14 +89,15 @@ def load_cached() -> dict | None:
     try:
         with open(p, encoding="utf-8") as f:
             wrapper = json.load(f)
+        if not isinstance(wrapper, dict):
+            return None
         ts = wrapper.get("_cached_at", 0)
-        if time.time() - ts > CACHE_TTL_S:
+        if not isinstance(ts, (int, float)) or time.time() - ts > CACHE_TTL_S:
             return None
-        payload = wrapper.get("payload")
-        if not isinstance(payload, dict):
-            return None
-        return payload
-    except (json.JSONDecodeError, OSError) as exc:
+        # Re-validated: a cache written by an older build predates the
+        # display-field checks in _validate_manifest.
+        return _validate_manifest(wrapper.get("payload"))
+    except (json.JSONDecodeError, OSError, RecursionError) as exc:
         _log.warning("[online_library] failed to read cache: %s", exc)
         return None
 
@@ -112,10 +113,29 @@ def save_cached(payload: dict) -> None:
         _log.warning("[online_library] failed to write cache: %s", exc)
 
 
+# Entry fields the picker renders as label text. Kivy's StringProperty raises
+# ValueError on anything that is not a str, inside a Clock callback, so an entry
+# carrying another type there has that field dropped (the picker shows its
+# default) rather than reaching the widget.
+_ENTRY_TEXT_FIELDS = ("title", "author", "description")
+
+
+def _clean_entry(entry: dict) -> dict:
+    """Copy of one manifest entry with its display fields type-safe."""
+    cleaned = {k: v for k, v in entry.items()
+               if k not in _ENTRY_TEXT_FIELDS or isinstance(v, str)}
+    tags = entry.get("tags")
+    cleaned["tags"] = ([tag for tag in tags if isinstance(tag, str)]
+                       if isinstance(tags, list) else [])
+    return cleaned
+
+
 def _validate_manifest(data: Any) -> dict | None:
     """Shallow schema check. Manifest must be a dict with a ``scripts``
     list of dicts each having an ``id`` and a ``program`` blob. Anything
-    else is rejected so a corrupted upstream file can't crash the UI.
+    else is rejected so a corrupted upstream file can't crash the UI;
+    the fields the picker renders as text are type-checked per entry
+    (see _clean_entry).
 
     We intentionally DON'T validate ``program`` here — that's the
     Program.from_dict path's job, which the picker already runs through
@@ -133,7 +153,7 @@ def _validate_manifest(data: Any) -> dict | None:
             continue
         if "id" not in entry or "program" not in entry:
             continue
-        cleaned.append(entry)
+        cleaned.append(_clean_entry(entry))
     if not cleaned:
         return None
     return {**data, "scripts": cleaned}

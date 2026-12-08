@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """ScriptManager — owns the program list, persistent globals, trigger dispatch.
 
 Responsibilities:
@@ -34,20 +34,21 @@ class ScriptManager(_ManagerRunMixin, _ManagerAsyncMixin, _ManagerPersistMixin):
     def __init__(self):
         self.programs: list[Program] = []
         self.g_vars: dict[str, Any] = {}
-        # accumulated seconds since last fire, keyed by _program_key (object id
-        # is unstable across save/load). That key is trigger+name, which is why
-        # program names have to stay unique — see unique_program_name.
-        self._tick_accum: dict[str, float] = {}
+        # accumulated seconds since last fire, keyed by _program_key (the
+        # program's runtime uid, so a rename keeps the accumulator).
+        self._tick_accum: dict[int, float] = {}
         # last error message per program (for UI display); not persisted.
-        self.last_errors: dict[str, str] = {}
+        self.last_errors: dict[int, str] = {}
         # last RunStats per program (UI "Run log" panel); not persisted.
-        # Keyed by the same string as last_errors so they line up.
-        self.last_runs: dict[str, RunStats] = {}
+        # Keyed by the same _program_key as last_errors so they line up.
+        self.last_runs: dict[int, RunStats] = {}
         # Async force-run state. Only one background script can run at a
         # time — sharing engine state across two concurrent interpreters
         # would race horribly on every gold/HP/inventory mutation.
         self._async_thread: threading.Thread | None = None
-        self._async_running_name: str | None = None
+        # The Program object the background run belongs to. Identity, not the
+        # name: the editor renames programs while they run.
+        self._async_program: Program | None = None
         self._cancel_flag = threading.Event()
         # Raw program dicts from the save that this build could not parse
         # (e.g. written by a newer build). Not shown or run; to_dict writes
@@ -60,13 +61,12 @@ class ScriptManager(_ManagerRunMixin, _ManagerAsyncMixin, _ManagerPersistMixin):
                             exclude: Program | None = None) -> str:
         """Return ``base`` decorated so no *other* program carries that name.
 
-        Program names are the identity the run bookkeeping is keyed by
-        (``_program_key`` -> ``last_runs`` / ``last_errors`` / ``_tick_accum``),
-        so two programs sharing one name share a tick accumulator: both fire at
-        roughly double their interval and each one's status lands under the
-        other's card. The invariant therefore belongs to the list, not to any
-        single caller — every entry point that names or renames a program goes
-        through this method or through ``add_program`` / ``rename_program``.
+        Names are how the player tells programs apart on the list, in the run
+        log and in exports, and ``run_on_demand`` addresses programs by name.
+        (The run bookkeeping is keyed by ``Program.uid``, not by name.) The
+        invariant belongs to the list, not to any single caller — every entry
+        point that adds, imports or renames a program goes through this method
+        or through ``add_program`` / ``rename_program``.
 
         ``marker`` is an optional word for the parenthesised suffix:
         ``marker="copy"`` yields "Farm (copy)", "Farm (copy 2)", ...; the empty
@@ -100,7 +100,26 @@ class ScriptManager(_ManagerRunMixin, _ManagerAsyncMixin, _ManagerPersistMixin):
 
     def remove_program(self, index: int) -> None:
         if 0 <= index < len(self.programs):
-            self.programs.pop(index)
+            self._forget_program(self.programs.pop(index))
+
+    def has_program(self, p: Program) -> bool:
+        """Whether this exact Program object is in the list.
+
+        Identity, not ``in``: Program is a dataclass, so ``in`` compares
+        content and would accept a deleted program that has an equal twin.
+        """
+        return any(x is p for x in self.programs)
+
+    def _forget_program(self, p: Program) -> None:
+        """Drop the bookkeeping of a program that left the list, and stop its
+        background run — nothing else can: Stop lives in that program's
+        editor, which no longer opens."""
+        key = self._program_key(p)
+        self._tick_accum.pop(key, None)
+        self.last_errors.pop(key, None)
+        self.last_runs.pop(key, None)
+        if self.async_running_program() is p:
+            self.cancel_async()
 
     def move_program(self, index: int, delta: int) -> None:
         new = index + delta

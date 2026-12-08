@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """Inline-editable cells for the Scratch-style script editor.
 
 The whole point of this module is to KILL the popup chain. Before, editing a
@@ -27,7 +27,8 @@ from game.scripting.ast_nodes import (
     GLOBAL_VAR_PATTERN,
 )
 from game.scripting.builtins import (
-    BUILTIN_FIELDS, BUILTIN_ENGINE_FIELDS, BUILTIN_CALLS, BUILTIN_ACTIONS,
+    BUILTIN_FIELDS, BUILTIN_ENGINE_FIELDS, BUILTIN_CALLS, BUILTIN_CALL_ARITY,
+    BUILTIN_ACTIONS,
 )
 from game.scripting import labels as L
 from .blocks import expr_str, summarize, default_writable_fighter_field
@@ -51,8 +52,11 @@ class EnumPicker(BoxLayout):
     """
 
     def __init__(self, options: tuple[str, ...], label_map: dict[str, str],
-                 current: str, on_pick: Callable[[str], None],
+                 current: str | None, on_pick: Callable[[str], None],
                  *, translate: bool = True, **kw):
+        """``current=None`` highlights nothing — for a value outside
+        ``options``, so that every pill, the first one included, is a real
+        change the tap writes through ``on_pick``."""
         super().__init__(orientation="horizontal", size_hint_y=None,
                           height=dp(32), spacing=dp(4), **kw)
         self._options = options
@@ -63,8 +67,8 @@ class EnumPicker(BoxLayout):
         self._render()
 
     @property
-    def current(self) -> str:
-        """The option currently selected."""
+    def current(self) -> str | None:
+        """The option currently selected, or None."""
         return self._current
 
     def _label_for(self, opt: str) -> str:
@@ -125,17 +129,32 @@ class TriggerPicker(BoxLayout):
 # pinned so they read as handles rather than as full-width rows.
 OP_PILL_W = 50
 FILTER_BTN_W = 140
-ADD_ARG_BTN_W = 80
+ADD_ARG_BTN_W = 140
 ICON_BTN_W = 28
+# Height (dp) of the "Done" button closing a picker category body.
+DONE_BTN_H = 30
 
 # Literal captions for the constant-type picker. These are symbols, not
 # words — they read the same in every locale, so they bypass t() via
 # EnumPicker(translate=False) instead of carrying nine identical JSON entries.
+# ASCII only: the pills render in PixelFont, which has no ✓/✗ (they drew as
+# "?/?"). T/F matches the True/False the value field shows for a bool.
 CONST_TYPE_LABELS: dict[str, str] = {
     "int":  "123",
-    "bool": "✓/✗",
+    "bool": "T/F",
     "str":  '"abc"',
 }
+
+# What a picker category body shows when the expression is not of its kind
+# yet. Shown, not written: nothing is committed until the user changes an
+# input or taps Done.
+LOCAL_VAR_DEFAULT = "f"
+GLOBAL_VAR_DEFAULT = "counter"
+ENGINE_FIELD_DEFAULT = "gold"
+FIGHTER_FIELD_DEFAULT = "hp"
+# abs, not len: the default argument is Const(0), and len(0) fails at runtime
+# (the language has no list values; len only fits strings).
+CALL_DEFAULT = "abs"
 CONST_TYPE_ORDER = ("int", "bool", "str")
 
 # Categories shown in the expression picker. Order matches the picker rows.
@@ -167,7 +186,7 @@ class ExpressionCell(BoxLayout):
     """Inline expression editor. See module docstring."""
 
     def __init__(self, expr: Expression, on_change: Callable[[Expression], None],
-                 *, allow_op: bool = True, **kw):
+                 *, allow_op: bool = True, boolean_context: bool = False, **kw):
         """
         :param expr:       initial expression
         :param on_change:  called every time the expression is replaced
@@ -175,6 +194,12 @@ class ExpressionCell(BoxLayout):
                            Useful when the cell is itself an operand of an
                            op (prevents the user from nesting "a > b > c"
                            which can't parse).
+        :param boolean_context: the expression is a condition (IF / WHILE
+                           condition, FOR filter). Only there does picking a
+                           numeric field produce `field >= 0` ready to edit;
+                           a SET value or an action argument needs the field
+                           itself, and wrapping it there turned
+                           `SET x := Gold` into `x := (Gold >= 0)`.
         """
         super().__init__(orientation="vertical", size_hint_y=None,
                           spacing=dp(2), **kw)
@@ -182,6 +207,7 @@ class ExpressionCell(BoxLayout):
         self._expr = expr
         self._on_change = on_change
         self._allow_op = allow_op
+        self._boolean_context = boolean_context
         self._open = False
         self._render_collapsed()
 
@@ -229,27 +255,36 @@ class ExpressionCell(BoxLayout):
         The unwrap "×" is also fixed but smaller — it's a recovery handle
         (drop the operator wrapper, keep the operand), not a primary action,
         so we don't want it competing with the op for tap-target space.
+
+        The row's height follows its tallest child: an operand sub-cell
+        grows by its whole picker when the user opens it, and a fixed-height
+        row left that picker drawn over the widgets above it, outside the
+        scroll view's content height. Every child is pinned to the row's top
+        so the pills stay level with the open picker's header.
         """
         self.clear_widgets()
         row = BoxLayout(orientation="horizontal", size_hint_y=None,
-                        height=dp(36), spacing=dp(4))
+                        spacing=dp(4))
+        row.bind(minimum_height=row.setter("height"))
+        top = {"top": 1}
 
         if isinstance(self._expr, BinOp):
             row.add_widget(ExpressionCell(
                 self._expr.lhs,
                 lambda new: self._update_binop_lhs(new),
-                allow_op=False, size_hint_x=1,
+                allow_op=False, size_hint_x=1, pos_hint=top,
             ))
             op_pill = _btn(
                 t(L.OP_LABELS.get(self._expr.op, self._expr.op)),
                 on_press=self._open_op_picker,
                 color=ACCENT_GOLD, w=OP_PILL_W, h=32,
             )
+            op_pill.pos_hint = top
             row.add_widget(op_pill)
             row.add_widget(ExpressionCell(
                 self._expr.rhs,
                 lambda new: self._update_binop_rhs(new),
-                allow_op=False, size_hint_x=1,
+                allow_op=False, size_hint_x=1, pos_hint=top,
             ))
         elif isinstance(self._expr, UnaryOp):
             op_pill = _btn(
@@ -257,11 +292,12 @@ class ExpressionCell(BoxLayout):
                 on_press=self._open_op_picker,
                 color=ACCENT_GOLD, w=OP_PILL_W, h=32,
             )
+            op_pill.pos_hint = top
             row.add_widget(op_pill)
             row.add_widget(ExpressionCell(
                 self._expr.operand,
                 lambda new: self._update_unary_operand(new),
-                allow_op=False, size_hint_x=1,
+                allow_op=False, size_hint_x=1, pos_hint=top,
             ))
 
         # Single unwrap "×" — collapses the operator, keeps the lhs (BinOp)
@@ -270,9 +306,10 @@ class ExpressionCell(BoxLayout):
         # PNG icon (PixelFont can't render the × glyph).
         unwrap = MinimalButton(
             text="", icon_source="icons/ic_close.png",
-            size_hint_y=None, height=dp(28),
-            size_hint_x=None, width=dp(28),
+            size_hint_y=None, height=dp(ICON_BTN_W),
+            size_hint_x=None, width=dp(ICON_BTN_W),
             btn_color=ACCENT_RED, text_color=TEXT_PRIMARY,
+            pos_hint=top,
         )
         # Resolve the kept operand at TAP time, not render time: operand
         # sub-cells replace self._expr without re-rendering this row, so a
@@ -420,6 +457,13 @@ class ExpressionCell(BoxLayout):
         self._render_compound()
 
     # ---------- per-category bodies ----------
+    #
+    # Opening a category only SHOWS its body. Every body used to write its
+    # default the moment it was built, so leafing through the category
+    # spinner replaced the expression with each category's default (and, in a
+    # condition, wrapped a field into a comparison that collapsed the picker
+    # before its field spinner could be used). Now an input the user changes
+    # writes, and "Done" writes what the body shows as it is.
 
     def _show_category(self, cat: str):
         self._body.clear_widgets()
@@ -437,6 +481,33 @@ class ExpressionCell(BoxLayout):
             self._cat_op()
         elif cat == "call":
             self._cat_call()
+
+    def _add_done_button(self, build: Callable[[], Expression | None]):
+        """Close the body with a "Done" button committing `build()`.
+
+        `build` returns the node the body currently shows, or None when its
+        inputs don't form a valid one yet (the button then does nothing).
+        """
+        def _done():
+            node = build()
+            if node is not None:
+                self._commit(node)
+        self._body.add_widget(_btn(t("scr_inline_done"), on_press=_done,
+                                   color=ACCENT_GOLD, h=DONE_BTN_H))
+
+    def _comparison_ready(self, field: Expression, field_name: str,
+                          numeric_fields) -> Expression:
+        """A picked field, as the expression the cell should hold.
+
+        In a condition a bare numeric field is never what the user means, so
+        it arrives as `field >= 0` ready to be edited into e.g.
+        `Gold >= 1000`. Anywhere else the field stays bare. Boolean fields
+        (alive, has_weapon, is_active) stay bare everywhere — `if f.alive:`
+        is the natural form for those.
+        """
+        if self._boolean_context and field_name in numeric_fields:
+            return BinOp(">=", field, Const(0))
+        return field
 
     def _cat_value(self):
         cur_val = getattr(self._expr, "value", 0) if isinstance(self._expr, Const) else 0
@@ -461,12 +532,11 @@ class ExpressionCell(BoxLayout):
         self._body.add_widget(ti)
         self._value_text = ti
         self._value_type = type_pick.current
+        self._add_done_button(lambda: self._const_from_inputs(ti.text))
 
-    def _value_change(self, type_: str | None = None, text: str | None = None):
-        if type_ is not None:
-            self._value_type = type_
-        if text is None:
-            text = self._value_text.text if hasattr(self, "_value_text") else ""
+    def _const_from_inputs(self, text: str) -> Const | None:
+        """The Const the value body's type + text describe, or None while
+        the text is not a valid value of that type yet."""
         try:
             if self._value_type == "int":
                 v = int(text) if text.strip() else 0
@@ -474,34 +544,48 @@ class ExpressionCell(BoxLayout):
                 v = text.strip().lower() in ("true", "1", "yes", "y", "✓")
             else:
                 v = text
-            self._expr = Const(v)
-            self._on_change(self._expr)
+            return Const(v)
         except (ValueError, TypeError):
-            # silent — user is still typing
-            pass
+            return None
+
+    def _value_change(self, type_: str | None = None, text: str | None = None):
+        if type_ is not None:
+            self._value_type = type_
+        if text is None:
+            text = self._value_text.text if hasattr(self, "_value_text") else ""
+        node = self._const_from_inputs(text)
+        if node is None:
+            return  # silent — user is still typing
+        self._expr = node
+        self._on_change(self._expr)
 
     def _cat_var(self, *, local: bool):
-        cur = getattr(self._expr, "name", "f" if local else "counter")
-        if not isinstance(self._expr, (LocalVar, GlobalVar)):
-            cur = "f" if local else "counter"
+        default = LOCAL_VAR_DEFAULT if local else GLOBAL_VAR_DEFAULT
+        cur = (self._expr.name if isinstance(self._expr, (LocalVar, GlobalVar))
+               else default)
         self._body.add_widget(_section_label(t("scr_expr_local_name")
                                               if local else t("scr_expr_global_name")))
         ti = TextInput(text=cur, multiline=False, size_hint_y=None, height=dp(36))
-        def _save(*_):
+
+        def _node() -> Expression | None:
+            name = ti.text.strip() or default
             try:
-                node = LocalVar(ti.text.strip() or ("f" if local else "x")) if local \
-                       else GlobalVar(ti.text.strip() or "counter")
+                return LocalVar(name) if local else GlobalVar(name)
+            except ValueError:
+                return None  # not a valid global name (yet)
+
+        def _typed(*_):
+            node = _node()
+            if node is not None:
                 self._expr = node
                 self._on_change(self._expr)
-            except ValueError:
-                pass
-        ti.bind(text=_save)
+        ti.bind(text=_typed)
         self._body.add_widget(ti)
-        _save()
+        self._add_done_button(_node)
 
     def _cat_field_engine(self):
-        cur = getattr(self._expr, "field_name", "gold") \
-            if isinstance(self._expr, EngineField) else "gold"
+        cur = (self._expr.field_name if isinstance(self._expr, EngineField)
+               else ENGINE_FIELD_DEFAULT)
         self._body.add_widget(_section_label(t("scr_pick_field")))
         opts = sorted(BUILTIN_ENGINE_FIELDS)
         loc_to_int = {t(L.ENGINE_FIELD_LABELS.get(o, o)): o for o in opts}
@@ -509,28 +593,17 @@ class ExpressionCell(BoxLayout):
         sp = Spinner(text=cur_label, values=sorted(loc_to_int.keys()),
                      size_hint_y=None, height=dp(36))
 
-        def _save(*_):
+        def _node() -> Expression:
             internal = loc_to_int.get(sp.text, cur)
-            field = EngineField(internal)
-            # Auto-wrap numeric fields in BinOp(">=", field, Const(0)) IFF
-            # this cell isn't already part of a compound (allow_op==True)
-            # and the user's previous state wasn't already a compound that
-            # we'd be clobbering. Net effect: clicking "Gold" in a fresh
-            # IF condition produces `Gold >= 0` ready to be edited to e.g.
-            # `Gold >= 1000`, instead of a bare `Gold` integer.
-            if (self._allow_op and internal in L.NUMERIC_ENGINE_FIELDS
-                    and not isinstance(self._expr, (BinOp, UnaryOp))):
-                self._commit(BinOp(">=", field, Const(0)))
-            else:
-                self._expr = field
-                self._on_change(self._expr)
-        sp.bind(text=_save)
+            return self._comparison_ready(
+                EngineField(internal), internal, L.NUMERIC_ENGINE_FIELDS)
+        sp.bind(text=lambda *_: self._commit(_node()))
         self._body.add_widget(sp)
-        _save()
+        self._add_done_button(_node)
 
     def _cat_field_fighter(self):
-        cur_var = "f"
-        cur_field = "hp"
+        cur_var = LOCAL_VAR_DEFAULT
+        cur_field = FIGHTER_FIELD_DEFAULT
         if isinstance(self._expr, FighterField):
             if isinstance(self._expr.fighter, LocalVar):
                 cur_var = self._expr.fighter.name
@@ -546,36 +619,27 @@ class ExpressionCell(BoxLayout):
         sp = Spinner(text=cur_label, values=sorted(loc_to_int.keys()),
                      size_hint_y=None, height=dp(36))
 
-        # Track whether we've already auto-wrapped during this picker session
-        # so typing into the fighter-var TextInput doesn't keep re-wrapping
-        # (each keystroke fires _save).
-        _wrapped = {"done": False}
-
-        def _save(*_):
-            name = ti_var.text.strip() or "f"
+        def _field() -> tuple[FighterField, str]:
+            name = ti_var.text.strip() or LOCAL_VAR_DEFAULT
             internal = loc_to_int.get(sp.text, cur_field)
-            field = FighterField(LocalVar(name), internal)
-            # Auto-wrap numeric fighter fields (hp/stamina/level/etc.)
-            # in BinOp so the user sees `f.Stamina >= 0` ready to compare,
-            # not a bare field expression. Boolean fields (alive,
-            # has_weapon, is_active) are left untouched — `if f.alive:`
-            # is the natural form for those.
-            should_wrap = (
-                self._allow_op
-                and internal in L.NUMERIC_FIGHTER_FIELDS
-                and not _wrapped["done"]
-                and not isinstance(self._expr, (BinOp, UnaryOp))
-            )
-            if should_wrap:
-                _wrapped["done"] = True
-                self._commit(BinOp(">=", field, Const(0)))
-            else:
-                self._expr = field
-                self._on_change(self._expr)
-        ti_var.bind(text=_save)
-        sp.bind(text=_save)
+            return FighterField(LocalVar(name), internal), internal
+
+        def _node() -> Expression:
+            field, internal = _field()
+            return self._comparison_ready(field, internal,
+                                          L.NUMERIC_FIGHTER_FIELDS)
+
+        def _typed(*_):
+            # Typing the fighter variable writes the bare field and keeps the
+            # picker open: wrapping (and so collapsing) on the first
+            # keystroke would take the input away mid-word. The comparison
+            # wrap comes with the field pick or Done.
+            self._expr = _field()[0]
+            self._on_change(self._expr)
+        ti_var.bind(text=_typed)
+        sp.bind(text=lambda *_: self._commit(_node()))
         self._body.add_widget(sp)
-        _save()
+        self._add_done_button(_node)
 
     def _cat_op(self):
         """Wrap current expression in a BinOp (or pick a unary)."""
@@ -603,64 +667,116 @@ class ExpressionCell(BoxLayout):
     def _wrap_unary(self, op: str):
         self._commit(UnaryOp(op, self._expr))
 
+    # ----- function call -----
+    #
+    # The body edits a draft Call: the cell's own expression when it already
+    # is one, otherwise a default that is only written once the user changes
+    # something (function, an argument, the argument count) or taps Done.
+
     def _cat_call(self):
-        cur_name = getattr(self._expr, "name", "len") \
-            if isinstance(self._expr, Call) else "len"
-        cur_args = getattr(self._expr, "args", []) \
-            if isinstance(self._expr, Call) else []
+        if isinstance(self._expr, Call):
+            self._call_draft = self._expr
+        else:
+            self._call_draft = Call(CALL_DEFAULT, _fit_call_args(CALL_DEFAULT, []))
         self._body.add_widget(_section_label(t("scr_expr_func")))
         opts = sorted(BUILTIN_CALLS.keys())
         loc_to_int = {t(L.CALL_LABELS.get(o, o)): o for o in opts}
-        cur_label = t(L.CALL_LABELS.get(cur_name, cur_name))
-        sp = Spinner(text=cur_label, values=sorted(loc_to_int.keys()),
+        cur_name = self._call_draft.name
+        sp = Spinner(text=t(L.CALL_LABELS.get(cur_name, cur_name)),
+                     values=sorted(loc_to_int.keys()),
                      size_hint_y=None, height=dp(36))
-        def _save(*_):
-            name = loc_to_int.get(sp.text, cur_name)
-            # Current args, not the ones captured at category-open:
-            # _update_call_arg replaces self._expr, and a later function
-            # rename must not roll those arg edits back.
-            if isinstance(self._expr, Call) and self._expr.args:
-                args = list(self._expr.args)
-            else:
-                args = list(cur_args) if cur_args else [Const(0)]
-            self._expr = Call(name, args)
-            self._on_change(self._expr)
-        sp.bind(text=_save)
+
+        def _pick(*_):
+            name = loc_to_int.get(sp.text, self._call_draft.name)
+            # Arguments carry over, trimmed / padded to the new function's
+            # arity — min(a, b, c) switched to abs keeps a, not three args
+            # abs() refuses at runtime.
+            self._set_call(Call(name, _fit_call_args(name, self._call_draft.args)))
+            self._render_call_args()
+        sp.bind(text=_pick)
         self._body.add_widget(sp)
-        # Args list (one sub-cell per arg).
         self._body.add_widget(_section_label(t("scr_expr_args")))
-        args_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(2))
-        args_box.bind(minimum_height=args_box.setter("height"))
-        args_now = list(cur_args) if cur_args else [Const(0)]
-        if not args_now:
-            args_now = [Const(0)]
-        for i, a in enumerate(args_now):
-            args_box.add_widget(ExpressionCell(
+        self._call_args_box = BoxLayout(orientation="vertical",
+                                        size_hint_y=None, spacing=dp(2))
+        self._call_args_box.bind(
+            minimum_height=self._call_args_box.setter("height"))
+        self._body.add_widget(self._call_args_box)
+        self._render_call_args()
+        self._add_done_button(lambda: self._call_draft)
+
+    def _render_call_args(self):
+        """One sub-cell per argument, a remove handle while the function
+        takes fewer, and "+ arg" while it takes more."""
+        box = self._call_args_box
+        box.clear_widgets()
+        call = self._call_draft
+        lo, hi = _call_arity(call.name)
+        for i, a in enumerate(call.args):
+            row = BoxLayout(orientation="horizontal", size_hint_y=None,
+                            spacing=dp(4))
+            row.bind(minimum_height=row.setter("height"))
+            row.add_widget(ExpressionCell(
                 a,
                 lambda new, idx=i: self._update_call_arg(idx, new),
-                allow_op=False,
+                allow_op=False, size_hint_x=1, pos_hint={"top": 1},
             ))
-        plus = _btn(
-            "+ arg", on_press=lambda: self._call_add_arg(),
-            color=BTN_PRIMARY, w=ADD_ARG_BTN_W, h=28,
-        )
-        args_box.add_widget(plus)
-        self._body.add_widget(args_box)
-        self._call_args = args_now
-        _save()
+            if len(call.args) > lo:
+                remove = MinimalButton(
+                    text="", icon_source="icons/ic_close.png",
+                    size_hint_y=None, height=dp(ICON_BTN_W),
+                    size_hint_x=None, width=dp(ICON_BTN_W),
+                    btn_color=ACCENT_RED, text_color=TEXT_PRIMARY,
+                    pos_hint={"top": 1},
+                )
+                remove.bind(on_release=lambda *_, idx=i: self._call_remove_arg(idx))
+                row.add_widget(remove)
+            box.add_widget(row)
+        if hi is None or len(call.args) < hi:
+            box.add_widget(_btn(
+                "+ " + t("scr_block_arg"), on_press=self._call_add_arg,
+                color=BTN_PRIMARY, w=ADD_ARG_BTN_W, h=28,
+            ))
+
+    def _set_call(self, call: Call):
+        self._call_draft = call
+        self._expr = call
+        self._on_change(call)
 
     def _update_call_arg(self, idx: int, new):
-        if isinstance(self._expr, Call) and 0 <= idx < len(self._expr.args):
-            new_args = list(self._expr.args)
-            new_args[idx] = new
-            self._expr = Call(self._expr.name, new_args)
-            self._on_change(self._expr)
+        args = list(self._call_draft.args)
+        if 0 <= idx < len(args):
+            args[idx] = new
+            self._set_call(Call(self._call_draft.name, args))
 
     def _call_add_arg(self):
-        if isinstance(self._expr, Call):
-            self._expr = Call(self._expr.name, list(self._expr.args) + [Const(0)])
-            self._on_change(self._expr)
-            self._show_category("call")
+        _lo, hi = _call_arity(self._call_draft.name)
+        if hi is not None and len(self._call_draft.args) >= hi:
+            return
+        self._set_call(Call(self._call_draft.name,
+                            list(self._call_draft.args) + [Const(0)]))
+        self._render_call_args()
+
+    def _call_remove_arg(self, idx: int):
+        args = list(self._call_draft.args)
+        if 0 <= idx < len(args):
+            args.pop(idx)
+            self._set_call(Call(self._call_draft.name, args))
+            self._render_call_args()
+
+
+def _call_arity(name: str) -> tuple[int, int | None]:
+    """(min, max) args of a builtin call; an unknown name (hand-written
+    JSON) gets no bounds so the editor neither drops nor invents args."""
+    return BUILTIN_CALL_ARITY.get(name, (0, None))
+
+
+def _fit_call_args(name: str, args) -> list:
+    """`args` trimmed to `name`'s maximum and padded with Const(0) to its
+    minimum."""
+    lo, hi = _call_arity(name)
+    fitted = list(args) if hi is None else list(args)[:hi]
+    fitted.extend(Const(0) for _ in range(lo - len(fitted)))
+    return fitted
 
 
 # ---------- block card ----------
@@ -730,11 +846,12 @@ class BlockCard(BoxLayout):
                      halign="center", valign="middle")
         _bind_wrap(tag)
         title.add_widget(tag)
-        # Summary
-        summary = Label(text=summarize(self._node), font_size="12sp",
-                         halign="left", valign="middle")
-        _bind_wrap(summary)
-        title.add_widget(summary)
+        # Summary — kept as an attribute: inline edits refresh its text in
+        # _changed without rebuilding the card (see there).
+        self._summary = Label(text=summarize(self._node), font_size="12sp",
+                              halign="left", valign="middle")
+        _bind_wrap(self._summary)
+        title.add_widget(self._summary)
         # Move up / down / delete — use PNG icons because PixelFont has no
         # arrow / cross glyphs (they'd render as "?" boxes otherwise).
         for icon_src, cb in (
@@ -754,6 +871,14 @@ class BlockCard(BoxLayout):
         # Parameter editor (inline)
         self._add_params()
 
+    def _changed(self):
+        """Report an edit of this card's node: refresh the title's summary,
+        then tell the owner. Every inline editor goes through here — the
+        summary is built once per _build, and inline edits don't rebuild, so
+        it kept describing the node as it was before the edit."""
+        self._summary.text = summarize(self._node)
+        self._on_change(self._node)
+
     def _tag_text(self) -> str:
         n = self._node
         if isinstance(n, If):       return "IF"
@@ -767,17 +892,12 @@ class BlockCard(BoxLayout):
 
     def _add_params(self):
         n = self._node
-        if isinstance(n, If):
+        if isinstance(n, (If, While)):
             self._param_label(t("scr_block_cond"))
             self.add_widget(ExpressionCell(
                 n.cond,
-                lambda new: (setattr(n, "cond", new), self._on_change(n)),
-            ))
-        elif isinstance(n, While):
-            self._param_label(t("scr_block_cond"))
-            self.add_widget(ExpressionCell(
-                n.cond,
-                lambda new: (setattr(n, "cond", new), self._on_change(n)),
+                lambda new: (setattr(n, "cond", new), self._changed()),
+                boolean_context=True,
             ))
         elif isinstance(n, ForEach):
             # var_name + source on one row
@@ -785,8 +905,8 @@ class BlockCard(BoxLayout):
                              height=dp(36), spacing=dp(4))
             ti = TextInput(text=n.var_name, multiline=False,
                             size_hint_x=0.4, size_hint_y=None, height=dp(36))
-            ti.bind(text=lambda *_: (setattr(n, "var_name", ti.text or "f"),
-                                       self._on_change(n)))
+            ti.bind(text=lambda *_: (setattr(n, "var_name", ti.text or LOCAL_VAR_DEFAULT),
+                                       self._changed()))
             row.add_widget(ti)
             row.add_widget(Label(text=t("scr_kw_in"), size_hint_x=None, width=dp(24),
                                   font_size="11sp"))
@@ -799,7 +919,7 @@ class BlockCard(BoxLayout):
                 new_src = loc_to_int.get(sp.text, n.source)
                 if new_src in ITERABLE_SOURCES:
                     n.source = new_src
-                    self._on_change(n)
+                    self._changed()
             sp.bind(text=_src_change)
             row.add_widget(sp)
             self.add_widget(row)
@@ -808,19 +928,20 @@ class BlockCard(BoxLayout):
             if n.where is not None:
                 self.add_widget(ExpressionCell(
                     n.where,
-                    lambda new: (setattr(n, "where", new), self._on_change(n)),
+                    lambda new: (setattr(n, "where", new), self._changed()),
+                    boolean_context=True,
                 ))
                 self.add_widget(_btn(
                     t("scr_block_remove_where"),
                     on_press=lambda: (setattr(n, "where", None),
-                                       self._on_change(n), self._build()),
+                                       self._changed(), self._build()),
                     color=ACCENT_RED, w=FILTER_BTN_W, h=28,
                 ))
             else:
                 self.add_widget(_btn(
                     "+ " + t("scr_block_filter"),
                     on_press=lambda: (setattr(n, "where", Const(True)),
-                                       self._on_change(n), self._build()),
+                                       self._changed(), self._build()),
                     color=BTN_PRIMARY, w=FILTER_BTN_W, h=28,
                 ))
         elif isinstance(n, Assign):
@@ -864,7 +985,7 @@ class BlockCard(BoxLayout):
                     if not re.match(GLOBAL_VAR_PATTERN, new):
                         return
                 n.name = new
-                self._on_change(n)
+                self._changed()
             ti.bind(text=_save_name)
             self.add_widget(ti)
         elif n.target_kind == "fighter_field":
@@ -878,21 +999,21 @@ class BlockCard(BoxLayout):
             )
             def _save_field(*_):
                 n.name = loc_to_int.get(sp.text, n.name)
-                self._on_change(n)
+                self._changed()
             sp.bind(text=_save_field)
             self.add_widget(sp)
             # Fighter expression
             self._param_label(t("scr_expr_fighter_var"))
             self.add_widget(ExpressionCell(
-                n.fighter or LocalVar("f"),
-                lambda new: (setattr(n, "fighter", new), self._on_change(n)),
+                n.fighter or LocalVar(LOCAL_VAR_DEFAULT),
+                lambda new: (setattr(n, "fighter", new), self._changed()),
                 allow_op=False,
             ))
         # Value expression
         self._param_label(t("scr_expr_value"))
         self.add_widget(ExpressionCell(
             n.value,
-            lambda new: (setattr(n, "value", new), self._on_change(n)),
+            lambda new: (setattr(n, "value", new), self._changed()),
         ))
 
     def _set_assign_kind(self, n: Assign, kind: str):
@@ -910,7 +1031,7 @@ class BlockCard(BoxLayout):
             n.fighter = None
         elif kind == "fighter_field":
             n.name = default_writable_fighter_field()
-            n.fighter = LocalVar("f")
+            n.fighter = LocalVar(LOCAL_VAR_DEFAULT)
         self._on_change(n)
         self._build()
 
@@ -965,11 +1086,13 @@ class BlockCard(BoxLayout):
             # Check for enum vocabulary
             vocab = L.ARG_VOCABULARIES.get((n.name, i))
             if vocab is not None:
-                cur_val = a.value if isinstance(a, Const) else (
-                    vocab[0]
-                )
+                # An argument outside the vocabulary (imported or hand-written
+                # JSON: buy_item("relic"), or an expression) highlights no
+                # pill. Showing vocab[0] instead claimed a value the AST does
+                # not hold, and tapping that pill was a no-op.
+                cur_val = a.value if isinstance(a, Const) else None
                 if cur_val not in vocab:
-                    cur_val = vocab[0]
+                    cur_val = None
                 lmap = L.vocab_label_map(vocab)
                 self.add_widget(EnumPicker(
                     options=vocab, label_map=lmap, current=cur_val,
@@ -984,12 +1107,12 @@ class BlockCard(BoxLayout):
     def _set_action_arg(self, n: Action, idx: int, new):
         if 0 <= idx < len(n.args):
             n.args[idx] = new
-            self._on_change(n)
+            self._changed()
 
     def _set_action_arg_const(self, n: Action, idx: int, value):
         if 0 <= idx < len(n.args):
             n.args[idx] = Const(value)
-            self._on_change(n)
+            self._changed()
 
     def _open_action_picker(self, n: Action):
         # Defer to popups.open_action_picker; that one is grouped by category

@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """ScriptManager _ManagerRunMixin — trigger dispatch + synchronous runs.
 
 Also home of RunStats (needed by both sync and async runners; manager.py
@@ -52,7 +52,7 @@ class _ManagerRunMixin:
         wrong program runs. UI callsites that already hold the Program
         object should use this instead.
         """
-        if p not in self.programs:
+        if not self.has_program(p):
             return f"program {p.name!r} not found"
         return self._run_program(engine, p, force=True)
 
@@ -120,12 +120,13 @@ class _ManagerRunMixin:
             return msg
 
     @staticmethod
-    def _program_key(p: Program) -> str:
-        """Bookkeeping key for one program.
+    def _program_key(p: Program) -> int:
+        """Bookkeeping key for one program: its runtime ``Program.uid``.
 
-        Name-based, so it stays valid across save/load where object identity
-        does not. Two programs sharing a name would therefore share a tick
-        accumulator; ScriptManager.unique_program_name is what keeps that from
-        happening.
+        Not the name: the editor renames a program on every keystroke and
+        switches its trigger in place, and a name/trigger key dropped the
+        program's last run, last error and tick accumulator each time. None of
+        the bookkeeping is persisted, so the uid's being fresh after a reload
+        costs nothing.
         """
-        return f"{p.trigger}:{p.name}"
+        return p.uid

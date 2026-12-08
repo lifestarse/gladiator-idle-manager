@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Regression tests for the scripting-core audit (2026-12).
 
 Each test names the audit finding it pins.
@@ -365,10 +365,11 @@ def test_stale_finish_does_not_clear_newer_run(monkeypatch):
     m._async_thread.join(5)
     newer = threading.Thread(target=lambda: None)
     m._async_thread = newer
-    m._async_running_name = "newer"
+    newer_prog = Program("newer", trigger=Trigger.ON_DEMAND, body=[])
+    m._async_program = newer_prog
     finishes[0](0)
     assert m._async_thread is newer
-    assert m._async_running_name == "newer"
+    assert m._async_program is newer_prog
 
 
 # ---------- lens-complexity#7: empty-loop guard only without actions in loops ----------

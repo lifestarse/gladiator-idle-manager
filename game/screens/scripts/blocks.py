@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """One-line summarizers + helpers shared by editor widgets.
 
 Editing model: control-flow nodes own their children directly. The editor
@@ -21,10 +21,6 @@ from game.scripting.ast_nodes import (
 )
 from game.scripting import labels as L
 from game.localization import t
-
-
-def is_control(node) -> bool:
-    return isinstance(node, (If, While, ForEach))
 
 
 def default_writable_fighter_field() -> str:
