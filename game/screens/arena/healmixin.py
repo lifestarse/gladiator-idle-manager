@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """ArenaScreen _HealMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -13,8 +13,11 @@ class _HealMixin:
         cached_cb = getattr(self, "_cached_heal_cb", None)
         # Reuse the same button across refreshes — rebuild only if callback
         # changed (entering/leaving battle flips between _heal_all_battle /
-        # _heal_all_outside).
-        if cached is None or cached.parent is None or cached_cb is not callback:
+        # _heal_all_outside). `!=`, not `is not`: every attribute access
+        # makes a new bound-method object, so identity never matched and the
+        # button was rebuilt on every refresh; bound methods compare equal
+        # when they wrap the same function on the same instance.
+        if cached is None or cached.parent is None or cached_cb != callback:
             hb.clear_widgets()
             btn = self._build_heal_btn(fighters_list, callback)
             hb.add_widget(btn)
@@ -31,36 +34,6 @@ class _HealMixin:
         cached.height = dp(40) if any_damaged else 0
         cached.opacity = 1 if any_damaged else 0
         cached.icon_source = "sprites/icons/ic_gold.png" if any_damaged else ""
-
-    def _heal_single_fighter(self, fighter_idx, in_battle):
-        """Heal a single fighter's HP. Works both in and outside battle."""
-        engine = App.get_running_app().engine
-        if in_battle:
-            if not engine.battle_active:
-                return
-            fighters = engine.battle_mgr.state.player_fighters
-        else:
-            if engine.battle_active:
-                return
-            fighters = engine.fighters
-        if not (0 <= fighter_idx < len(fighters)):
-            return
-        f = fighters[fighter_idx]
-        cost = engine.get_single_heal_cost(f)
-        if cost <= 0:
-            return
-        healed, _spent = engine.heal_one_hp(f)
-        if not healed:
-            App.get_running_app().show_toast(t("not_enough_gold", need=fmt_num(cost)))
-            return
-        self._spawn_float(t("healed_name", name=f.name), ACCENT_GREEN)
-        self.refresh_ui()
-
-    def heal_fighter(self, fighter_idx):
-        self._heal_single_fighter(fighter_idx, in_battle=True)
-
-    def _heal_outside_battle(self, fighter_idx):
-        self._heal_single_fighter(fighter_idx, in_battle=False)
 
     def _heal_all(self, in_battle):
         """Heal all fighters' HP. Works both in and outside battle."""

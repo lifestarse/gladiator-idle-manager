@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """BattleManager core — orchestrates turns and mixin phases."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -34,8 +34,12 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
         from game.models import Enemy
         from game.data_loader import data_loader
         import random as _rand
-        # Use all preview enemies (already pre-spawned to match fighter count)
-        enemies = list(self.engine.preview_enemies)
+        # Use all preview enemies (already pre-spawned to match fighter count).
+        # A dead unit is never a valid opponent: a preview left over from a
+        # finished fight (e.g. an ON_BATTLE_END script starting the next
+        # battle before the arena re-spawned) would otherwise carry a killed
+        # boss in and turn a common fight into a free "boss" win.
+        enemies = [e for e in self.engine.preview_enemies if e.hp > 0]
         boss_revenge = any(getattr(e, 'is_boss', False) for e in enemies)
         # Fallback: if preview is empty or count mismatch, fill up
         num_enemies = max(1, len(fighters))
@@ -79,14 +83,15 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
         if not fighters:
             return [BattleEvent("message", message=t("battle_no_fighters"))]
 
+        if not self.engine.has_live_boss_staged():
+            # The staged enemy must be a living boss. A plain mob (the arena
+            # kept boss mode across a permadeath reset / save load, which
+            # re-spawn a common wave) or an already-killed boss would
+            # otherwise be fought as a boss fight and pay out a tier-up.
+            self.engine.spawn_boss_enemy()
         boss = self.engine.current_enemy
         if boss is None:
-            # UI normally guarantees spawn_boss_enemy() was called first, but
-            # be defensive: spawn one now rather than AttributeError downstream.
-            self.engine.spawn_boss_enemy()
-            boss = self.engine.current_enemy
-            if boss is None:
-                return [BattleEvent("message", message=t("battle_no_fighters"))]
+            return [BattleEvent("message", message=t("battle_no_fighters"))]
 
         self.state = BattleState()
         self.state.player_fighters = fighters

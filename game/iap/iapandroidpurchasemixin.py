@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """IAPManager _IapAndroidPurchaseMixin — purchase flow."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log, _PRODUCT_ID_TO_KEY
@@ -225,8 +225,9 @@ class _IapAndroidPurchaseMixin:
 
             detail = self._product_details.get(product["id"])
             if detail is None:
-                if on_failure:
-                    on_failure("Product not available — try again later")
+                # Through _fire_failure so the session callbacks stored by
+                # purchase() are dropped too, not left pending.
+                self._fire_failure("Product not available — try again later")
                 return
 
             pdp = (
@@ -251,5 +252,4 @@ class _IapAndroidPurchaseMixin:
 
         except Exception as e:
             _log.error("[IAP] Android purchase error: %s", e)
-            if on_failure:
-                on_failure(str(e))
+            self._fire_failure(str(e))

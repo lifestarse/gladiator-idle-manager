@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """LoreScreen _DiamondsMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -44,8 +44,15 @@ class _DiamondsMixin:
             selector.add_widget(btn)
         content.add_widget(selector)
 
+        def _limit_len(substring, from_undo):
+            # TextInput has no max length; trim typed/pasted text so the
+            # name never exceeds what rename_fighter accepts.
+            room = FIGHTER_NAME_MAX_LEN - len(name_input.text)
+            return substring[:max(0, room)]
+
         # Text input
         name_input = TextInput(
+            input_filter=_limit_len,
             text=engine.fighters[selected["idx"]].name,
             font_size=sp(10), multiline=False,
             size_hint_y=None, height=dp(44),
@@ -69,8 +76,13 @@ class _DiamondsMixin:
             btn_color=ACCENT_GOLD, size_hint_y=None, height=dp(42),
         )
         def do_rename(inst):
-            engine.rename_fighter(selected["idx"], name_input.text)
+            result = engine.rename_fighter(selected["idx"], name_input.text)
+            if not result.ok and result.code == "invalid":
+                # Empty / too-long name: leave the popup open to fix it.
+                return
             popup.dismiss()
+            if result.message:
+                App.get_running_app().show_toast(result.message)
             self.refresh_lore()
         confirm_btn.bind(on_press=do_rename)
         content.add_widget(confirm_btn)

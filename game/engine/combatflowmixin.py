@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _CombatFlowMixin — driving battles: start, stop, turns, skip."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -55,9 +55,7 @@ class _CombatFlowMixin:
             self._current_battle_messages = []
             # Refresh preview unless something stage-owned (boss / revenge) is
             # holding it — same guard used in refresh_arena_preview.
-            if (self.current_enemy is None
-                    or not getattr(self.current_enemy, "is_boss", False)) \
-                    and not self._revenge_common and not self._revenge_boss:
+            if not self.preview_is_stage_owned():
                 self._spawn_enemy()
             self._mark_dirty()
             return True

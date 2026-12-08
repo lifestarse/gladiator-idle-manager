@@ -1,22 +1,25 @@
-# Build: 2
+# Build: 3
 """ArenaScreen _EnemyPopupMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
 
 
 class _EnemyPopupMixin:
-    def _show_enemy_popup_by_name(self, enemy_name):
-        """RV callback — find the enemy object by name, then open detail."""
+    def _show_enemy_popup_by_index(self, enemy_index):
+        """RV callback — open detail for the tapped card's enemy.
+
+        The index is the card's position in the list _refresh_battle_panels
+        showed (battle enemies while fighting, the preview otherwise). Names
+        are not unique within a wave, so a name lookup opened the first
+        same-named enemy instead of the tapped one.
+        """
         engine = App.get_running_app().engine
-        pool = []
         if engine.battle_active:
-            pool = list(engine.battle_mgr.state.enemies)
+            pool = engine.battle_mgr.state.enemies
         else:
-            pool = list(engine.preview_enemies)
-        for e in pool:
-            if e.name == enemy_name:
-                self._show_enemy_popup(e)
-                return
+            pool = engine.preview_enemies
+        if 0 <= enemy_index < len(pool):
+            self._show_enemy_popup(pool[enemy_index])
 
     def _show_enemy_popup(self, enemy):
         """Show enemy stats as inline view replacing battle UI."""

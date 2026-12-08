@@ -1,4 +1,4 @@
-# Build: 25
+# Build: 26
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.popup import Popup
@@ -22,7 +22,7 @@ from game.localization import t
 from game.ads import ad_manager
 from game.ui_helpers import (
     _arena_callbacks, _fighter_to_arena_data, _enemy_to_arena_data,
-    find_arena_view_by_name,
+    find_arena_view_by_uid,
     flash_hp_bar,
     bind_text_wrap,
     make_styled_popup,

@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """Internal shared imports for game.engine submodules."""
 import json
 import logging
@@ -23,7 +23,8 @@ from game.achievements import ACHIEVEMENTS, build_achievements_from_json
 from game.diamonds import DIAMOND_SHOP, DIAMOND_BUNDLES
 import game.achievements as _ach_module
 from game.constants import (
-    STARTING_GOLD, RENAME_COST_DIAMONDS, EXPEDITION_SLOT_BASE_COST,
+    STARTING_GOLD, RENAME_COST_DIAMONDS, FIGHTER_NAME_MAX_LEN,
+    EXPEDITION_SLOT_BASE_COST,
     HP_HEAL_TIER_MULT, HP_HEAL_DIVISOR, INJURY_HEAL_BASE_COST,
     EVENT_LOG_MAX, SHARD_TIER_COUNT, BATTLE_SPEED_OPTIONS,
     EXPEDITION_SHARD_MIN, EXPEDITION_SHARD_MAX,

@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _CoreLifecycleMixin — roguelike reset, idle tick, dirty flags."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -88,6 +88,6 @@ class _CoreLifecycleMixin:
 
     _save_async_lock = None           # threading.Lock; lazy-init
 
-    _save_async_pending = None        # (data_dict, on_done) | None
+    _save_async_pending = None        # (data_dict, seq, on_done) | None
 
     _save_async_worker = None         # threading.Thread | None

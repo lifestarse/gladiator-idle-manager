@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _FightersMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -147,9 +147,14 @@ class _FightersMixin:
         return Result(True, t("fighter_dismissed", name=name), "dismissed")
 
     def rename_fighter(self, fighter_idx, new_name):
-        """Rename a fighter. Costs 25 diamonds (Identity Scroll)."""
+        """Rename a fighter. Costs RENAME_COST_DIAMONDS (Identity Scroll).
+
+        An empty or over-long (> FIGHTER_NAME_MAX_LEN) name, or a bad index,
+        is refused with code "invalid" and an empty message — the popup keeps
+        the input open for correction instead of toasting."""
         new_name = new_name.strip()
-        if not new_name or not (0 <= fighter_idx < len(self.fighters)):
+        if (not new_name or len(new_name) > FIGHTER_NAME_MAX_LEN
+                or not (0 <= fighter_idx < len(self.fighters))):
             return Result(False, "", "invalid")
         if self.diamonds < RENAME_COST_DIAMONDS:
             return Result(False, t("not_enough_diamonds"), "not_enough_diamonds")

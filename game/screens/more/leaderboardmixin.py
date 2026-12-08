@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """MoreScreen _LeaderboardMixin — extracted from monolithic screen."""
 import logging
 
@@ -58,6 +58,3 @@ class _LeaderboardMixin:
             separator_color=popup_color(ACCENT_GOLD),
         )
         popup.open()
-
-    def submit_scores(self):
-        App.get_running_app().engine.submit_scores()

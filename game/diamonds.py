@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Diamond currency data — in-game shop items and real-money IAP bundles.
 
 Split out of achievements.py because these are unrelated to progression
@@ -6,6 +6,7 @@ milestones; they are premium-currency inventory and the Google Play
 billing price tiers. Keeping them here makes the achievements file a
 pure milestone-definition file.
 """
+from game.constants import RENAME_COST_DIAMONDS
 
 
 DIAMOND_SHOP = [
@@ -41,7 +42,7 @@ DIAMOND_SHOP = [
         "id": "name_change",
         "name": "Identity Scroll",
         "desc": "Rename any fighter",
-        "cost": 25,
+        "cost": RENAME_COST_DIAMONDS,  # charged by engine.rename_fighter
         "category": "cosmetic",
     },
 ]

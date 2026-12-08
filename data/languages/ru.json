@@ -246,6 +246,7 @@
   "view_leaderboard": "ПОКАЗАТЬ РЕЙТИНГ",
   "cloud_connected": "Подключено!",
   "cloud_failed": "Ошибка: {reason}",
+  "purchase_failed": "Покупка не удалась: {reason}",
   "cloud_uploaded": "Сохранено в облако!",
   "cloud_loaded": "Загружено из облака!",
   "cloud_newer_available": "В облаке есть более новое сохранение с другого устройства — откройте «Облако», чтобы загрузить",

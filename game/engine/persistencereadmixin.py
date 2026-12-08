@@ -1,4 +1,4 @@
-# Build: 16
+# Build: 17
 """GameEngine _PersistenceReadMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -14,6 +14,12 @@ TRANSLATION_OVERLAY_FAULTS = (AttributeError, TypeError, KeyError, IndexError,
 
 class _PersistenceReadMixin:
     def load(self, data=None):
+        """Load from disk (data=None) or apply an external save dict (cloud).
+
+        Returns True if the save was applied, False if it could not be and
+        the state was replaced by a fresh roster (saves then stay blocked
+        where that protects a real save — see the branches below).
+        """
         from_disk = data is None
         if from_disk:
             # Candidate fallback (primary → .tmp → .bak) + quarantine of an
@@ -30,7 +36,7 @@ class _PersistenceReadMixin:
             if data is None:
                 self.fighters = [Fighter(name="Vorn", fighter_class="mercenary")]
                 self._spawn_enemy()
-                return
+                return not load_failed
         try:
             self._apply_save_data(data)
         except Exception as e:
@@ -51,6 +57,13 @@ class _PersistenceReadMixin:
                 self._load_failed = True
             self.fighters = [Fighter(name="Vorn", fighter_class="mercenary")]
             self._spawn_enemy()
+            return False
+        if not from_disk:
+            # A fully applied external save IS the state now — whatever
+            # blocked saving before (an unreadable local file, an earlier
+            # failed cloud apply) no longer guards anything worth keeping.
+            self._load_failed = False
+        return True
 
     def _apply_save_data(self, data):
         data = self._applysave_migrate(data)

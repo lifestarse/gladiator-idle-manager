@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """MoreScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -11,7 +11,7 @@ from game.screens.shared import apply_sound_volume
 
 
 class MoreScreen(BaseScreen, _IapMixin, _CloudMixin, _LeaderboardMixin, _HelpMixin):
-    cloud_status = StringProperty("Not connected")
+    cloud_status = StringProperty("")
 
     ads_status = StringProperty("Active")
 
@@ -37,9 +37,11 @@ class MoreScreen(BaseScreen, _IapMixin, _CloudMixin, _LeaderboardMixin, _HelpMix
     def refresh_more(self):
         engine = App.get_running_app().engine
         self._update_top_bar()
-        self.cloud_status = cloud_save_manager.last_sync_status
+        self.cloud_status = cloud_save_manager.status_text()
         self.ads_status = t("status_removed") if engine.ads_removed else t("status_active")
-        self.ads_hidden = engine.ads_removed
+        # Nothing to sell while ads are switched off build-wide: a Remove Ads
+        # purchase would charge the player for no effect.
+        self.ads_hidden = engine.ads_removed or not ADS_ENABLED
         # Update google button state
         if cloud_save_manager.is_connected and cloud_save_manager.user_email:
             self.google_signed_in = True
@@ -47,19 +49,6 @@ class MoreScreen(BaseScreen, _IapMixin, _CloudMixin, _LeaderboardMixin, _HelpMix
         else:
             self.google_signed_in = False
             self.google_btn_text = t("sign_in_google")
-        # Hide ads_box when ads are removed
-        ads_box = self.ids.get("ads_box")
-        if ads_box:
-            if engine.ads_removed:
-                ads_box.opacity = 0
-                ads_box.disabled = True
-                ads_box.size_hint_y = None
-                ads_box.height = 0
-            else:
-                ads_box.opacity = 1
-                ads_box.disabled = False
-                ads_box.size_hint_y = None
-                ads_box.height = dp(60)
         # Seed slider from persisted engine value
         self.sound_volume = float(getattr(engine, "sound_volume", 1.0))
         self._refresh_diamond_bundles()

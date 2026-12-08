@@ -1,7 +1,8 @@
-# Build: 2
+# Build: 3
 """GameEngine _CoreEventsMixin — battle-end subscriptions, event log, leaderboards."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
+from game.constants import SCORE_SUBMIT_WIN_INTERVAL
 
 
 class _CoreEventsMixin:
@@ -80,8 +81,27 @@ class _CoreEventsMixin:
         if len(self.event_log) > EVENT_LOG_MAX:
             self.event_log = self.event_log[-EVENT_LOG_MAX:]
 
+    # total_wins at the last leaderboard submission (any entry point).
+    _scores_submitted_at_wins = 0
+
+    def maybe_submit_scores(self):
+        """Submit scores once SCORE_SUBMIT_WIN_INTERVAL more wins have piled
+        up since the last submission. Returns True if it submitted.
+
+        A victory adds the whole wave size to the win counters, so a
+        `wins % N == 0` check only fired when the running sum happened to
+        land on a multiple — with mixed wave sizes it could skip many
+        battles in a row.
+        """
+        if (self.total_wins - self._scores_submitted_at_wins
+                < SCORE_SUBMIT_WIN_INTERVAL):
+            return False
+        self.submit_scores()
+        return True
+
     def submit_scores(self):
         """Submit all leaderboard scores from current engine state."""
+        self._scores_submitted_at_wins = self.total_wins
         from game.leaderboard import leaderboard_manager
         leaderboard_manager.submit_all(
             best_tier=max(self.best_record_tier, self.arena_tier),

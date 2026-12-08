@@ -1,4 +1,4 @@
-# Build: 17
+# Build: 18
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -18,6 +18,8 @@ BATTLE_END_TAP_GUARD = 0.4     # seconds after a battle resolves during which
                                # the FIGHT/STOP toggle ignores start taps —
                                # a tap aimed at STOP must not launch the next
                                # fight when the battle ends on that same tick
+SCORE_SUBMIT_WIN_INTERVAL = 10  # arena wins (enemies beaten) between automatic
+                                # leaderboard submissions after a victory
 LOW_HP_THRESHOLD = 0.35        # HP fraction below which bars turn red
 POPUP_DISMISS_DELAY = 3.0      # seconds before auto-dismissing popups
 
@@ -55,6 +57,8 @@ ACCESSORY_HP_MULT = 5          # accessory HP bonus multiplied by 5
 
 # --- Economy: diamond shop / expedition ---
 RENAME_COST_DIAMONDS = 25
+FIGHTER_NAME_MAX_LEN = 20      # longest name a diamond rename may set; generated
+                               # names are ≤9 chars, cards size the label for ~20
 EXPEDITION_SLOT_BASE_COST = 200  # doubles each purchase
 
 # --- Injury healing ---

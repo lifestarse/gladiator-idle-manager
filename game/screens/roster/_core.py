@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """RosterScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _roster_callbacks, _perk_callbacks  # underscore names skipped by `import *`
@@ -171,10 +171,6 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
             app.show_toast(result.message)
         self.refresh_roster()
 
-    def set_active(self, index):
-        App.get_running_app().engine.active_fighter_idx = index
-        self.refresh_roster()
-
     def set_roster_tab(self, tab):
         if tab not in ("active", "bench") or self.roster_tab == tab:
             return
@@ -188,18 +184,6 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
 
     def dismiss(self, index):
         App.get_running_app().engine.dismiss_dead(index)
-        self.refresh_roster()
-
-    def add_str(self, index):
-        App.get_running_app().engine.distribute_stat(index, "strength")
-        self.refresh_roster()
-
-    def add_agi(self, index):
-        App.get_running_app().engine.distribute_stat(index, "agility")
-        self.refresh_roster()
-
-    def add_vit(self, index):
-        App.get_running_app().engine.distribute_stat(index, "vitality")
         self.refresh_roster()
 
     def on_back_pressed(self):

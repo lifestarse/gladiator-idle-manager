@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """GameEngine _PersistenceWriteMixin — save-to-disk + async save worker."""
 import shutil
 import threading
@@ -42,6 +42,31 @@ class _PersistenceWriteMixin:
                 _log.debug("[ENGINE] backup rotation failed (non-fatal): %s", exc)
         os.replace(tmp_path, save_path)
 
+    def _persist_snapshot(self, data, seq):
+        """Write snapshot number `seq` to disk; the only caller of
+        _write_save_to_disk. Returns True if it was written, False if a
+        newer snapshot had already landed (this one is then stale).
+
+        Serialized by _save_io_lock: save() on the main thread and the
+        save_async worker both write through the same .tmp path — two
+        overlapping writers interleave bytes in it and one publishes a file
+        the other is still writing. The sequence check keeps an older async
+        snapshot from landing after a newer synchronous one (e.g. on_pause).
+        Snapshots are numbered when they are BUILT (_next_save_seq), so the
+        order is the order the state was captured in.
+        """
+        with self._save_io_lock:
+            if seq <= self._save_written_seq:
+                return False
+            self._write_save_to_disk(data)
+            self._save_written_seq = seq
+            return True
+
+    def _next_save_seq(self):
+        # itertools.count: next() is atomic under the GIL, and save_async may
+        # be called from the script worker thread as well as the main one.
+        return next(self._save_seq)
+
     def _notify_save_issue(self, key):
         """Queue a user-visible toast for a save problem (App._idle_tick
         drains pending_notifications into show_toast).
@@ -73,8 +98,9 @@ class _PersistenceWriteMixin:
         # while save() writes the new dict from inventory, losing the
         # latest change. Migration only happens on load().
         data = self._build_save_data()
+        seq = self._next_save_seq()
         try:
-            self._write_save_to_disk(data)
+            self._persist_snapshot(data, seq)
         except (OSError, TypeError, ValueError) as e:
             # Surface instead of crashing the caller — on_pause() runs
             # this, and an exception there kills the app mid-backgrounding.
@@ -107,6 +133,7 @@ class _PersistenceWriteMixin:
             self._notify_save_issue("save_blocked_toast")
             return
         data = self._build_save_data()
+        seq = self._next_save_seq()
 
         if self._save_async_lock is None:
             # Double-checked; instance init can race on first call in theory,
@@ -118,7 +145,7 @@ class _PersistenceWriteMixin:
             # Chain callbacks if a save is already pending so every caller
             # hears back when their coalesced write lands.
             if self._save_async_pending is not None:
-                prev_data, prev_cb = self._save_async_pending
+                _prev_data, _prev_seq, prev_cb = self._save_async_pending
                 if prev_cb is not None and on_done is not None:
                     chained_prev = prev_cb
                     chained_new = on_done
@@ -130,7 +157,7 @@ class _PersistenceWriteMixin:
                     on_done = _both
                 elif prev_cb is not None and on_done is None:
                     on_done = prev_cb
-            self._save_async_pending = (data, on_done)
+            self._save_async_pending = (data, seq, on_done)
 
             worker = self._save_async_worker
             if worker is None or not worker.is_alive():
@@ -151,10 +178,12 @@ class _PersistenceWriteMixin:
                     self._save_async_worker = None
                     return
 
-            data, cb = pending
+            data, seq, cb = pending
             ok = False
             try:
-                self._write_save_to_disk(data)
+                # A stale snapshot (a newer sync save() already landed) is
+                # not a failure: state at least this new is on disk.
+                self._persist_snapshot(data, seq)
                 ok = True
             except Exception as e:
                 _log.warning("[ENGINE] save_async failed: %s", e)

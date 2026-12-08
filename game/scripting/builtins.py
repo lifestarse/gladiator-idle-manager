@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """Registries of read-only fields and side-effect actions exposed to scripts.
 
 All callables receive the live engine for side effects. They MUST be:
@@ -289,12 +289,11 @@ def _start_arena_battle(engine):
     if not callable(start):
         return
 
-    # Respawn preview if we're not in a stage-owned state (boss / revenge).
-    cur = getattr(engine, "current_enemy", None)
-    is_boss_staged = cur is not None and getattr(cur, "is_boss", False)
-    has_revenge = bool(getattr(engine, "_revenge_common", None)
-                       or getattr(engine, "_revenge_boss", None))
-    if not is_boss_staged and not has_revenge:
+    # Respawn preview unless a stage owns it (living boss / revenge). A boss
+    # killed by the fight whose ON_BATTLE_END fired this script owns
+    # nothing — keeping it would re-enter a dead boss as a "boss fight".
+    owned = getattr(engine, "preview_is_stage_owned", None)
+    if not (callable(owned) and owned()):
         spawn = getattr(engine, "_spawn_enemy", None)
         if callable(spawn):
             spawn()

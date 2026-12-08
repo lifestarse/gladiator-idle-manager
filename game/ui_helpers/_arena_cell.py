@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """ui_helpers._arena_cell — ArenaUnitCardView for fighters + enemies."""
 from game.widgets import PixelBadge
 
@@ -15,7 +15,7 @@ _arena_callbacks = {}
 """Callbacks registered by ArenaScreen.on_enter.
 Keys:
   'fighter_tap' → callable(roster_index: int)
-  'enemy_tap'   → callable(enemy_name: str)
+  'enemy_tap'   → callable(enemy_index: int)  # index into the shown enemy list
 """
 
 _DEAD_CARD_BG = (0.15, 0.08, 0.08, 1)
@@ -46,6 +46,8 @@ class ArenaUnitCardView(RecycleDataViewBehavior, CardWidget):
         self._role = 'fighter'
         self._unit_name = ''
         self._unit_index = 0
+        # id() of the bound unit object — names repeat, identity does not.
+        self._unit_uid = None
 
         self._avatar = GladiatorAvatar(
             fighter_class="mercenary",
@@ -123,16 +125,17 @@ class ArenaUnitCardView(RecycleDataViewBehavior, CardWidget):
         else:
             cb = _arena_callbacks.get('enemy_tap')
             if cb:
-                cb(self._unit_name)
+                cb(self._unit_index)
 
     def refresh_view_attrs(self, rv, index, data):
         """Bind this pooled widget to a new unit row."""
         role = data.get('role', 'fighter')
-        same_unit = (self._unit_name == data.get('name', '')
+        same_unit = (self._unit_uid == data.get('uid')
                      and self._role == role)
         self._role = role
         self._unit_index = data.get('index', 0)
         self._unit_name = data.get('name', '')
+        self._unit_uid = data.get('uid')
 
         alive = data.get('alive', True)
         hp = max(0, data.get('hp', 0))
@@ -214,6 +217,7 @@ def _fighter_to_arena_data(fighter, roster_index, skill_text=None):
     return {
         'role': 'fighter',
         'index': roster_index,
+        'uid': id(fighter),
         'name': fighter.name,
         'alive': bool(fighter.alive and fighter.hp > 0),
         'hp': max(0, fighter.hp),
@@ -232,6 +236,7 @@ def _enemy_to_arena_data(enemy, enemy_index):
     return {
         'role': 'enemy',
         'index': enemy_index,
+        'uid': id(enemy),
         'name': enemy.name,
         'alive': enemy.hp > 0,
         'hp': max(0, enemy.hp),
@@ -245,12 +250,17 @@ def _enemy_to_arena_data(enemy, enemy_index):
     }
 
 
-def find_arena_view_by_name(rv, unit_name, role=None):
-    """Return the visible ArenaUnitCardView matching name, or None.
+def find_arena_view_by_uid(rv, unit_uid, role=None):
+    """Return the visible ArenaUnitCardView bound to the unit whose id() is
+    `unit_uid`, or None.
 
     Used by ArenaScreen._flash_damage / _set_sprite_frame; off-screen
-    units intentionally skip animations.
+    units intentionally skip animations. Matched by identity, not name:
+    a wave holds several same-named enemies (dead ones included), and the
+    first name match was often the wrong — or a dead — card.
     """
+    if unit_uid is None:
+        return None
     if rv is None:
         return None
     lm = getattr(rv, 'layout_manager', None)
@@ -259,7 +269,7 @@ def find_arena_view_by_name(rv, unit_name, role=None):
     for view in getattr(lm, 'children', []):
         if not isinstance(view, ArenaUnitCardView):
             continue
-        if view._unit_name != unit_name:
+        if view._unit_uid != unit_uid:
             continue
         if role is not None and view._role != role:
             continue

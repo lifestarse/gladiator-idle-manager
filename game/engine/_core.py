@@ -1,10 +1,11 @@
-# Build: 18
+# Build: 19
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
 this module keeps __init__ so the full engine state inventory stays in one
 place.
 """
+import itertools
 import threading
 
 from game.engine._shared import *  # noqa: F401,F403
@@ -122,6 +123,13 @@ class GameEngine(
         # save()/save_async() refuse to run while set, so a broken load can
         # never overwrite the player's real save file with fresh-start data.
         self._load_failed = False
+        # Disk-write serialization (see _PersistenceWriteMixin._persist_snapshot):
+        # the async save worker and synchronous save() (on_pause, rename, …)
+        # share one tmp path, so writes must not overlap, and a snapshot older
+        # than the one already on disk must not be written over it.
+        self._save_io_lock = threading.Lock()
+        self._save_seq = itertools.count(1)
+        self._save_written_seq = 0
         # Save-issue toast keys already shown this session (anti-spam;
         # see _PersistenceWriteMixin._notify_save_issue).
         self._save_issues_notified = set()
