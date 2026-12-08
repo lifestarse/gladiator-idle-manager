@@ -1,18 +1,48 @@
-# Build: 3
+# Build: 4
 """DataLoader _TranslationMixin — overlays translated text onto loaded data."""
 import os
 
 from ._shared import _data_dir, _log
 
 
+# Language of the bundled data/*.json text.
+BASE_DATA_LANG = "en"
+
+
 class _TranslationMixin:
+    # Language the loaded text is currently in: BASE_DATA_LANG right after
+    # load_all, the overlay's language after apply_translations, None while
+    # an overlay is half-applied (or died half-way) — unknown, so the next
+    # switch_language reloads.
+    _data_lang = BASE_DATA_LANG
+
+    def switch_language(self, lang_code, reload=False):
+        """Bring the loaded data text to `lang_code`. True if data changed.
+
+        The one way to change data language. apply_translations alone only
+        overlays: it cannot take translated text back to English, so going
+        from one overlay to another (or back to English) needs a fresh read
+        of the bundled files first. `reload` forces that read even when the
+        language already matches — a pack that just landed on disk.
+        Callers re-wire models (GameEngine._wire_data) when this returns True.
+        """
+        if not reload and lang_code == self._data_lang:
+            return False
+        if reload or self._data_lang != BASE_DATA_LANG:
+            self._loaded = False
+            self.load_all()
+        if lang_code != BASE_DATA_LANG:
+            self.apply_translations(lang_code)
+        return True
+
     def apply_translations(self, lang_code):
         """Overlay translated name/desc from data/languages/data_{lang}.json.
 
-        Merges translated text into already-loaded data dicts in-place.
+        Merges translated text into already-loaded data dicts in-place, so it
+        assumes the data is English; use switch_language to change language.
         Falls back to original English if translation file is missing.
         """
-        if lang_code == "en":
+        if lang_code == BASE_DATA_LANG:
             return
         # Bundled first, then downloaded packs — only English ships in the APK,
         # so for every other language this resolves into the packs directory.
@@ -28,6 +58,7 @@ class _TranslationMixin:
         if not tr:
             _log.info("[DataLoader] No translation file for '%s'", lang_code)
             return
+        self._data_lang = None  # mixed until the overlay below completes
 
         def _apply_to_list(items, section_tr, skip=()):
             for item in items:
@@ -95,4 +126,5 @@ class _TranslationMixin:
                         if field in perk_tr:
                             perk[field] = perk_tr[field]
 
+        self._data_lang = lang_code
         _log.info("[DataLoader] Translations applied for '%s'", lang_code)

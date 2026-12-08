@@ -1,4 +1,4 @@
-# Build: 8
+# Build: 9
 """
 Google Play Games Services leaderboard integration.
 
@@ -24,6 +24,10 @@ LEADERBOARD_STRONGEST_GLADIATOR = "CgkIt_-bs_YQEAIQAw"
 
 RC_SIGN_IN = 9001
 RC_LEADERBOARD = 9002
+
+# Scope GoogleSignInOptions.DEFAULT_GAMES_SIGN_IN grants (Games.SCOPE_GAMES_LITE).
+# An account signed in only for the cloud save (Drive scope) lacks it.
+GAMES_LITE_SCOPE = "https://www.googleapis.com/auth/games_lite"
 
 
 def _fix_classloader():

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """game/version.py and buildozer.spec must agree.
 
 The version exists twice because buildozer.spec drives the release but is not
@@ -53,3 +53,10 @@ def test_bounds_compare_against_this_build():
     assert not at_least("99.0.0")
     assert at_most("99.0.0")
     assert not at_most("0.0.1")
+
+
+def test_garbage_bound_is_not_a_missing_bound():
+    """An empty/unparseable bound means "do not apply", never "no limit"."""
+    for garbage in ("", "not-a-version"):
+        assert not at_least(garbage)
+        assert not at_most(garbage)

@@ -1,9 +1,9 @@
-# Build: 5
+# Build: 6
 """DataLoader core."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _data_dir, _log
 from .loadmethodsmixin import _LoadMethodsMixin
-from .translationmixin import _TranslationMixin
+from .translationmixin import _TranslationMixin, BASE_DATA_LANG
 
 
 class DataLoader(_LoadMethodsMixin, _TranslationMixin):
@@ -25,6 +25,8 @@ class DataLoader(_LoadMethodsMixin, _TranslationMixin):
         base = _data_dir()
 
         self._fighter_names = self._load_names(base)
+        # Raw item records (JSON field names): the overlay below patches
+        # base_str/base_agi/base_vit, which _normalize_items renames.
         self._weapons = self._load_items(base, "weapons.json")
         self._armor = self._load_items(base, "armor.json")
         self._accessories = self._load_items(base, "accessories.json")
@@ -60,11 +62,18 @@ class DataLoader(_LoadMethodsMixin, _TranslationMixin):
         except Exception as exc:  # noqa: BLE001 - bundled data must still load
             _log.warning("[DataLoader] remote balance overlay skipped: %s", exc)
 
+        # After the overlay, never before: PATCHABLE names the JSON fields
+        # (base_str/...), and apply_patch only writes fields an entry already
+        # has — normalizing first renamed them away and every stat patch was
+        # accepted and then silently dropped.
+        self._normalize_items()
+
         self._enemies_by_tier = self._build_tier_index(self._enemies)
         self._normals_by_tier, self._bosses_by_tier = self._split_enemies(
             self._enemies_by_tier
         )
 
+        self._data_lang = BASE_DATA_LANG
         self._loaded = True
         _log.info("[DataLoader] All data loaded successfully")
 
@@ -87,11 +96,6 @@ class DataLoader(_LoadMethodsMixin, _TranslationMixin):
     @property
     def relics(self) -> list:
         return self._relics
-
-    @property
-    def all_forge_items(self) -> list:
-        """Weapons + armor + accessories combined."""
-        return self._weapons + self._armor + self._accessories
 
     @property
     def enchantments(self) -> dict:

@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """models._helpers — Result namedtuple, fmt_num, rarity maps, boss name gen."""
 from ._imports import *  # noqa: F401,F403
 from ._scaling import DifficultyScaler
@@ -22,18 +22,47 @@ _NUM_SUFFIXES = [
 ]
 
 
+# Smallest-first: the bare number (no suffix, no decimals) is unit 0.
+_NUM_UNITS = [("", 1.0)] + _NUM_SUFFIXES[::-1]
+# A displayed mantissa this large belongs to the next suffix (1000K -> 1M).
+_NUM_SUFFIX_STEP = 1000
+
+
 def fmt_num(n):
-    """Format large numbers: 1500 -> 1.5K, up to decillion (Dc)."""
+    """Format large numbers: 1500 -> 1.5K, up to decillion (Dc).
+
+    The suffix is chosen AFTER rounding: 999_950 is "1M", not "1000.0K", and
+    9_999 is "10K", the same text 10_000 gets. A whole mantissa drops its
+    ".0".
+    """
     if n is None:
         return "0"
     n = float(n)
-    if abs(n) < 1000:
-        return f"{n:.0f}"
-    for suffix, threshold in _NUM_SUFFIXES:
-        if abs(n) >= threshold:
-            val = n / threshold
-            return f"{val:.1f}{suffix}" if val != int(val) else f"{int(val)}{suffix}"
-    return f"{n:.0f}"
+    idx = 0
+    while idx + 1 < len(_NUM_UNITS) and abs(n) >= _NUM_UNITS[idx + 1][1]:
+        idx += 1
+    while True:
+        suffix, threshold = _NUM_UNITS[idx]
+        val = round(n / threshold, 1 if idx else 0)
+        if abs(val) >= _NUM_SUFFIX_STEP and idx + 1 < len(_NUM_UNITS):
+            idx += 1
+            continue
+        break
+    if val == int(val):
+        return f"{int(val)}{suffix}"
+    return f"{val:.1f}{suffix}"
+
+
+def is_permanent_injury(injury_data):
+    """True if the injury described by `injury_data` is permanent.
+
+    The single definition, by severity: a severity with no auto-heal
+    threshold never heals on its own, and that is exactly what makes an
+    injury permanent — it can't be bought off either. heal_cost_multiplier
+    is only a PRICE: a remote balance patch may retune it, and that must not
+    turn a minor injury permanent or a permanent one curable.
+    """
+    return injury_data.get("severity", "minor") not in SEVERITY_HEAL_THRESHOLD
 
 
 def defense_mitigation(defense):
@@ -80,15 +109,6 @@ RARITY_COLORS = {
     RARITY_RARE: (0.25, 0.50, 0.90, 1),
     RARITY_EPIC: (0.65, 0.25, 0.85, 1),
     RARITY_LEGENDARY: (0.95, 0.75, 0.15, 1),
-}
-
-
-RARITY_MULTIPLIER = {
-    RARITY_COMMON: 1.0,
-    RARITY_UNCOMMON: 1.3,
-    RARITY_RARE: 1.7,
-    RARITY_EPIC: 2.2,
-    RARITY_LEGENDARY: 3.0,
 }
 
 

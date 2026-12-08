@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _HealingMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -82,8 +82,13 @@ class _HealingMixin:
                 return Result(False, t("no_injuries"), "no_injuries")
             if injury_idx is None:
                 injury_idx = f.cheapest_healable_injury_idx()
-            if injury_idx < 0:
-                return Result(False, t("no_healable_injuries"), "permanent_only")
+                if injury_idx < 0:
+                    return Result(False, t("no_healable_injuries"), "permanent_only")
+            elif not 0 <= injury_idx < len(f.injuries):
+                # Stale index from a UI built before the list changed (an
+                # injury auto-healed in the background). Checked BEFORE any
+                # gold moves: pop() below uses this same index.
+                return Result(False, t("no_healable_injuries"), "invalid_injury")
             cost = f.get_injury_heal_cost(injury_idx)
             if cost < 0:
                 return Result(False, t("no_healable_injuries"), "permanent_injury")
@@ -126,18 +131,8 @@ class _HealingMixin:
         if self.gold < cost:
             return Result(False, t("not_enough_gold", need=fmt_num(cost - self.gold)), "not_enough_gold")
         self.gold -= cost
-        keep = []
-        healed = 0
-        for inj in f.injuries:
-            data = f._get_injury_data(inj["id"])
-            if data.get("heal_cost_multiplier", 1) == 0:
-                keep.append(inj)
-            else:
-                healed += 1
-        f.injuries = keep
+        healed = f.remove_healable_injuries()
         self.total_injuries_healed += healed
-        if f.hp > f.max_hp:
-            f.hp = f.max_hp
         self.save()
         self._mark_dirty()
         return Result(True, t("healed_all_injuries_msg", n=healed, cost=fmt_num(cost)))
@@ -161,19 +156,8 @@ class _HealingMixin:
         if self.gold < cost:
             return Result(False, t("not_enough_gold", need=fmt_num(cost - self.gold)), "not_enough_gold")
         self.gold -= cost
-        healed = 0
-        for f in self.fighters:
-            if f.alive:
-                keep = []
-                for inj in f.injuries:
-                    data = f._get_injury_data(inj["id"])
-                    if data.get("heal_cost_multiplier", 1) == 0:
-                        keep.append(inj)  # permanent stays
-                    else:
-                        healed += 1
-                f.injuries = keep
-                if f.hp > f.max_hp:
-                    f.hp = f.max_hp
+        healed = sum(f.remove_healable_injuries()
+                     for f in self.fighters if f.alive)
         self.total_injuries_healed += healed
         self.save()
         self._mark_dirty()

@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """DataLoader _LoadMethodsMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _data_dir, _log, _validate_ids
@@ -41,14 +41,27 @@ class _LoadMethodsMixin:
             item["vit"] = item.pop("base_vit", 0)
         return item
 
+    # Loaded attributes holding item lists, normalized together by
+    # _normalize_items once the balance overlay has run.
+    _ITEM_LIST_ATTRS = ("_weapons", "_armor", "_accessories", "_relics")
+
     def _load_items(self, base, filename):
-        """Load a file whose top-level key is 'items' → list[dict]."""
+        """Load a file whose top-level key is 'items' → list[dict], RAW.
+
+        Field names stay as in JSON (base_str/...) until _normalize_items.
+        """
         data = self._read_json(os.path.join(base, filename))
         if not data:
             return []
         raw = data.get("items", [])
         _validate_ids(raw, filename)
-        return [self._normalize_item(i) for i in raw]
+        return raw
+
+    def _normalize_items(self):
+        """Rename JSON stat fields to engine keys on every loaded item list."""
+        for attr in self._ITEM_LIST_ATTRS:
+            setattr(self, attr,
+                    [self._normalize_item(i) for i in getattr(self, attr)])
 
     def _load_list(self, base, filename, key):
         """Load a file and return data[key] as a list."""

@@ -1,10 +1,10 @@
-# Build: 7
+# Build: 8
 """Fighter _FighterSerializeMixin — to_dict / from_dict save round-trip."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
 from ._scaling import DifficultyScaler
 from ._combat import CombatUnit
-from ._data import FIGHTER_NAMES, FIGHTER_CLASSES
+from ._data import FIGHTER_NAMES, FIGHTER_CLASSES, DEFAULT_FIGHTER_CLASS
 
 
 class _FighterSerializeMixin:
@@ -17,10 +17,10 @@ class _FighterSerializeMixin:
             "agility": self.agility,
             "vitality": self.vitality,
             "unused_points": self.unused_points,
-            "crit_bonus": self.crit_bonus,
-            "dodge_bonus": self.dodge_bonus,
-            "hp_mult": self.hp_mult,
-            "points_per_level": self.points_per_level,
+            # Class modifiers (crit_bonus/dodge_bonus/hp_mult/points_per_level)
+            # are not saved: they come from the class definition. Older saves
+            # still carry them; from_dict ignores those keys, and older builds
+            # reading a newer save fall back to their class data.
             "base_attack": self.base_attack,
             "base_defense": self.base_defense,
             "base_hp": self.base_hp,
@@ -49,17 +49,12 @@ class _FighterSerializeMixin:
     def from_dict(cls, data):
         g = cls.__new__(cls)
         g.name = data.get("name", "Unknown")
-        g.fighter_class = data.get("fighter_class", "mercenary")
+        g.fighter_class = data.get("fighter_class", DEFAULT_FIGHTER_CLASS)
         g.level = data.get("level", 1)
         g.strength = data.get("strength", 5)
         g.agility = data.get("agility", 5)
         g.vitality = data.get("vitality", 5)
         g.unused_points = data.get("unused_points", 0)
-        cls_data = FIGHTER_CLASSES.get(g.fighter_class, FIGHTER_CLASSES["mercenary"])
-        g.crit_bonus = data.get("crit_bonus", cls_data["crit_bonus"])
-        g.dodge_bonus = data.get("dodge_bonus", cls_data["dodge_bonus"])
-        g.hp_mult = data.get("hp_mult", cls_data["hp_mult"])
-        g.points_per_level = data.get("points_per_level", cls_data["points_per_level"])
         g.base_attack = data.get("base_attack", 0)
         g.base_defense = data.get("base_defense", 0)
         g.base_hp = data.get("base_hp", 0)

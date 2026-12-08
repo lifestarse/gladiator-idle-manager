@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """models._scaling — DifficultyScaler: enemy/econ tier curves."""
 from ._imports import *  # noqa: F401,F403
 # NOTE: do NOT add `from ._helpers import *` here. _helpers imports
@@ -46,7 +46,8 @@ class DifficultyScaler:
         for (lo, hi), mult in TIER_BAND_MULT.items():
             if lo <= arena_tier <= hi:
                 return mult
-        return 1.05  # fallback for beyond T100
+        # Past the last band (beyond T100): keep its growth rate.
+        return TIER_BAND_MULT[max(TIER_BAND_MULT)]
 
     @staticmethod
     def heal_cost(arena_tier):

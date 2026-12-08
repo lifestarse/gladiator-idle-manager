@@ -1,13 +1,33 @@
-# Build: 4
+# Build: 5
 """Fighter _FighterStatsMixin — derived atk/def/hp/crit/dodge from raw stats."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
 from ._scaling import DifficultyScaler
 from ._combat import CombatUnit
-from ._data import FIGHTER_NAMES, FIGHTER_CLASSES
+from ._data import FIGHTER_NAMES, FIGHTER_CLASSES, fighter_class_data
 
 
 class _FighterStatsMixin:
+    # Class modifiers are read live from the class definition rather than
+    # copied onto the fighter: a copy (formerly written into every save) froze
+    # them, so a rebalance of fighter_classes.json never reached existing
+    # fighters while the class screen already showed the new numbers.
+    @property
+    def crit_bonus(self):
+        return fighter_class_data(self.fighter_class)["crit_bonus"]
+
+    @property
+    def dodge_bonus(self):
+        return fighter_class_data(self.fighter_class)["dodge_bonus"]
+
+    @property
+    def hp_mult(self):
+        return fighter_class_data(self.fighter_class)["hp_mult"]
+
+    @property
+    def points_per_level(self):
+        return fighter_class_data(self.fighter_class)["points_per_level"]
+
     @property
     def total_strength(self):
         return self.strength + self.equip_str
@@ -46,18 +66,6 @@ class _FighterStatsMixin:
         pool_val = self._stat_pool(slot.pool_for(target))
         raw = pool_val * lvl * UPGRADE_BONUS_PER_LEVEL / 100 * slot.mult_for(target)
         return int(raw) // slot.split_divisor
-
-    def upgrade_bonus_for(self, target):
-        """Sum upgrade bonuses from every equipped slot that targets `target`.
-
-        target ∈ ("atk", "def", "hp"). Preserves prior behavior: weapon→atk,
-        armor→def, accessory→hp, relic→all three (split by 3).
-        """
-        total = 0
-        for slot in SLOTS.values():
-            if target in slot.upgrade_targets:
-                total += self._slot_upgrade_bonus(slot.id, target)
-        return total
 
     @property
     def weapon_upgrade_atk(self):
@@ -136,10 +144,6 @@ class _FighterStatsMixin:
     @property
     def damage_reduction(self):
         return self.get_perk_effects("damage_reduction")
-
-    @property
-    def power_rating(self):
-        return self.attack + self.defense + self.max_hp // 5
 
     @property
     def death_chance(self):

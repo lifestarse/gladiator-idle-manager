@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _ProgressionMixin — extracted from monolithic engine.py.
 
 Also home to the player account level: XP, level-ups and the feature-unlock
@@ -8,6 +8,7 @@ decides which parts of the game are available at all.
 """
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
+from game.achievements_checks import _build_check
 
 
 class _ProgressionMixin:
@@ -101,16 +102,29 @@ class _ProgressionMixin:
         levels = list(self.pending_level_ups)
         self.pending_level_ups = []
         return levels
-    def unlock_lore(self, entry_id):
-        """Unlock a lore entry by id. Returns True if newly unlocked."""
-        if entry_id not in self.lore_unlocked:
-            self.lore_unlocked.append(entry_id)
-            self._mark_dirty()
-            self.save()
-            return True
-        return False
+    def check_lore(self):
+        """Unlock every lore entry whose `unlock_condition` now holds.
+
+        Conditions share the achievement vocabulary (tier_gte, wins_gte,
+        bosses_killed_gte, ...) and its single builder. Returns the newly
+        unlocked ids. No save of its own: it runs inside check_achievements,
+        whose unlocks are persisted by the same autosave.
+        """
+        newly = []
+        for entry in data_loader.lore:
+            entry_id = entry.get("id")
+            condition = entry.get("unlock_condition")
+            if not entry_id or not condition or entry_id in self.lore_unlocked:
+                continue
+            if _build_check(condition)(self):
+                self.lore_unlocked.append(entry_id)
+                newly.append(entry_id)
+        return newly
 
     def check_achievements(self):
+        # Lore first: lore_entries_gte achievements count what it unlocks,
+        # and nothing else ever adds to lore_unlocked.
+        self.check_lore()
         newly = []
         for ach in _ach_module.ACHIEVEMENTS:
             if ach["id"] in self.achievements_unlocked:

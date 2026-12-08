@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """The app version, readable at runtime.
 
 buildozer.spec stays the source of truth for releases — the documented workflow
@@ -40,10 +40,18 @@ def version_tuple(text=None):
 
 
 def at_least(minimum):
-    """True if this build is >= the given dotted version string."""
-    return version_tuple() >= version_tuple(minimum)
+    """True if this build is >= the given dotted version string.
+
+    An empty or unparseable bound is garbage, not "no floor": False.
+    """
+    bound = version_tuple(minimum)
+    return bool(bound) and version_tuple() >= bound
 
 
 def at_most(maximum):
-    """True if this build is <= the given dotted version string."""
-    return version_tuple() <= version_tuple(maximum)
+    """True if this build is <= the given dotted version string.
+
+    An empty or unparseable bound is garbage, not "no ceiling": False.
+    """
+    bound = version_tuple(maximum)
+    return bool(bound) and version_tuple() <= bound

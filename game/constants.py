@@ -1,4 +1,4 @@
-# Build: 17
+# Build: 18
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -50,8 +50,9 @@ FEATURE_UNLOCKS = {
 }
 
 # --- Relic / Accessory multipliers ---
+# Read by game/slots.py (SLOTS registry) — the one place they take effect.
 RELIC_STAT_SPLIT = 3           # relic bonus is split 3 ways (ATK/DEF/HP)
-ACCESSORY_HP_MULT = 5          # accessory HP bonus multiplied by 5
+ACCESSORY_HP_MULT = 5          # accessory/relic HP upgrade pool multiplier
 
 # --- Economy: diamond shop / expedition ---
 RENAME_COST_DIAMONDS = 25
@@ -164,7 +165,6 @@ HIRE_EXPO = 1.6
 UPGRADE_COST_BASE = 35
 UPGRADE_COST_EXPO = 1.45
 HEAL_BASE = 20
-HEAL_TIER_MULT = 1.12
 SURGEON_BASE = 80
 SURGEON_INFLATION = 1.25
 
@@ -200,19 +200,14 @@ TONIC_BASE_COST = 150
 TONIC_TIER_EXPO = 1.10
 
 # --- Economy tier-band scaling ---
-# Healing/reward multiplier per tier band (lower = slower cost growth at high tiers)
+# Blood Salve (DifficultyScaler.heal_cost) growth per tier band (lower =
+# slower cost growth at high tiers). Tiers past the last band use its value.
 TIER_BAND_MULT = {
     (1, 15): 1.20,     # early game: steep growth
     (16, 30): 1.12,    # mid game: moderate
     (31, 50): 1.08,    # late game: gentle
     (51, 100): 1.05,   # endgame: near-flat
 }
-
-# --- Procedural enemy generation (T1-T100) ---
-PROC_BASE_STR_T1 = 3
-PROC_BASE_AGI_T1 = 2
-PROC_BASE_VIT_T1 = 5
-PROC_GROWTH_RATE = 1.18
 
 # Role multipliers: overall stat multiplier for each enemy role
 ROLE_MULT = {
@@ -256,7 +251,3 @@ STAT_BIAS_MULT = {
     "agi": {"str": 0.9, "agi": 1.3, "vit": 0.9},
     "vit": {"str": 0.9, "agi": 0.9, "vit": 1.3},
 }
-
-# Boss HP multipliers (procedural enemies)
-PROC_BOSS_HP_MULT = 10
-PROC_MILESTONE_BOSS_HP_MULT = 15  # every 10 tiers

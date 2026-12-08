@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """The remote index: what patches exist, at which revision, for which builds.
 
 One small document (a couple of KB) fetched first, so the client can decide
@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import logging
 
-from game.version import version_tuple
+from game.version import at_least, at_most
 
 _log = logging.getLogger(__name__)
 
@@ -161,16 +161,11 @@ def validate(data):
 
 
 def _applies_to_this_build(entry):
+    # An absent bound means "no limit"; a present but unparseable one fails
+    # at_least/at_most, i.e. "do not apply".
     minimum, maximum = entry.get("min_app"), entry.get("max_app")
-    this = version_tuple()
-    if minimum is not None:
-        bound = version_tuple(minimum)
-        # An unparseable bound yields () which would compare as "no floor";
-        # treat it as "do not apply" instead.
-        if not bound or this < bound:
-            return False
-    if maximum is not None:
-        bound = version_tuple(maximum)
-        if not bound or this > bound:
-            return False
+    if minimum is not None and not at_least(minimum):
+        return False
+    if maximum is not None and not at_most(maximum):
+        return False
     return True

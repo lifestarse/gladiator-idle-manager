@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """Fighter _FighterPerksMixin — perk effect aggregation + active skill lookup."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -20,11 +20,14 @@ class _FighterPerksMixin:
         the class passive ability, unlocked perks, and equipped-item passives.
 
         Override semantic: if any source declares `{effect_type}_upgrade`,
-        its value REPLACES the entire base sum. Used by perks that
-        upgrade a passive (Resurgence: Field Surgery 3% → 5%; Riposte:
-        Net Mastery 50% → 75%) — without this, the upgrade variant was a
-        type mismatch and silently did nothing. Multiple upgrades in the
-        same chain pick the largest value.
+        its value REPLACES the class passive's contribution — and only that
+        one. Used by perks that upgrade a passive (Resurgence: Field Surgery
+        3% → 5%; Riposte: Net Mastery 50% → 75%) — without this, the upgrade
+        variant was a type mismatch and silently did nothing. Perks and
+        equipped-item passives of the base type still add on top: replacing
+        the whole sum made a bought upgrade LOWER the total for a fighter
+        whose gear carried the same effect. Multiple upgrades in the same
+        chain pick the largest value.
 
         Equipment is the third source and it is intentionally routed through
         the same `_consume`. Static item passives name an existing effect type,
@@ -49,9 +52,14 @@ class _FighterPerksMixin:
                 if upgrade is None or v > upgrade:
                     upgrade = v
 
+        # The class passive is the one contribution an upgrade replaces, so
+        # it is kept apart from the running sum of everything else.
+        class_base = 0.0
         passive = cls_data.get("passive_ability")
         if passive:
-            _consume(passive.get("effect", {}))
+            eff = passive.get("effect", {})
+            if eff.get("type") == effect_type:
+                class_base = eff.get("value", 0)
         all_perks = self._get_all_perks_map()
         for pid in self.unlocked_perks:
             perk = all_perks.get(pid)
@@ -78,23 +86,13 @@ class _FighterPerksMixin:
                             and is_unlocked(spec, item)):
                         _consume(spec.static_effect)
 
-        return upgrade if upgrade is not None else base
+        class_part = upgrade if upgrade is not None else class_base
+        return class_part + base
 
     def get_active_skill(self):
         """Return the active skill definition dict for this fighter's class, or None."""
         cls_data = FIGHTER_CLASSES.get(self.fighter_class, {})
         return cls_data.get("active_skill")
-
-    def get_perk_effect_data(self, effect_type):
-        """Get full effect dict for a perk effect type (for max_stacks etc)."""
-        all_perks = self._get_all_perks_map()
-        for pid in self.unlocked_perks:
-            perk = all_perks.get(pid)
-            if perk:
-                eff = perk.get("effect", {})
-                if eff.get("type") == effect_type:
-                    return eff
-        return None
 
     @classmethod
     def invalidate_perks_map_cache(cls):

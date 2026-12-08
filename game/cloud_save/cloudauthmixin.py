@@ -1,8 +1,8 @@
-# Build: 6
+# Build: 7
 """CloudSaveManager _CloudAuthMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log, _mask_email, classify_signin_error
-from game.common import poll_signed_in_account
+from game.common import account_has_scopes, poll_signed_in_account
 
 
 class _CloudAuthMixin:
@@ -12,7 +12,8 @@ class _CloudAuthMixin:
         GSOBuilder = self._java["GSOBuilder"]
         Scope = self._java["Scope"]
 
-        drive_scope = Scope("https://www.googleapis.com/auth/drive.appdata")
+        drive_scope = Scope(DRIVE_APPDATA_SCOPE)
+        self._drive_scope = drive_scope
         return (
             GSOBuilder(GSO.DEFAULT_SIGN_IN)
             .requestEmail()
@@ -26,6 +27,13 @@ class _CloudAuthMixin:
             GoogleSignIn = self._java["GoogleSignIn"]
             activity = self._java["PythonActivity"].mActivity
             account = GoogleSignIn.getLastSignedInAccount(activity)
+            # The last account may have signed in for Play Games only (the
+            # leaderboard's GSO): without the Drive scope a silent getToken
+            # can only fail, so treat it as "sign-in required".
+            if (account is not None and account_has_scopes(
+                    GoogleSignIn, account, (self._drive_scope,)) is False):
+                _log.info("[CloudSave] Signed-in account lacks the Drive scope")
+                account = None
             if account is not None:
                 self.user_email = account.getEmail() or ""
                 # Show "Connecting..." while OAuth token is fetched — otherwise
@@ -47,7 +55,7 @@ class _CloudAuthMixin:
         try:
             GoogleAuthUtil = self._java["GoogleAuthUtil"]
             activity = self._java["PythonActivity"].mActivity
-            scope = "oauth2:https://www.googleapis.com/auth/drive.appdata"
+            scope = "oauth2:" + DRIVE_APPDATA_SCOPE
             token = GoogleAuthUtil.getToken(activity, account.getAccount(), scope)
             self._token = token
             self._initialized = True
@@ -91,9 +99,10 @@ class _CloudAuthMixin:
 
             # Launch sign-in intent (non-blocking, on main thread)
             sign_in_intent = client.getSignInIntent()
-            activity.startActivityForResult(sign_in_intent, 9001)
+            activity.startActivityForResult(sign_in_intent, RC_CLOUD_SIGN_IN)
 
             def _on_found(acc):
+                self._sign_in_poll = None
                 self.user_email = acc.getEmail() or ""
                 self._signing_in = False
                 threading.Thread(
@@ -108,15 +117,19 @@ class _CloudAuthMixin:
                 # silent failure inside Play Services. We can't tell apart
                 # without onActivityResult, so report cancellation and let
                 # the user retry.
+                self._sign_in_poll = None
                 self._signing_in = False
                 self._set_status("Sign-in cancelled")
                 if on_failure:
                     on_failure("cloud_err_cancelled")
 
-            poll_signed_in_account(
+            # Only an account holding the Drive scope counts: an account
+            # already signed in (e.g. for Play Games) would otherwise end the
+            # poll on its first tick, while the consent screen is still open.
+            self._sign_in_poll = poll_signed_in_account(
                 google_sign_in=GoogleSignIn, activity=activity,
                 on_found=_on_found, on_timeout=_on_timeout,
-                label="CloudSave",
+                scopes=(self._drive_scope,), label="CloudSave",
             )
 
         except Exception as exc:
@@ -129,6 +142,10 @@ class _CloudAuthMixin:
 
     def sign_out(self, on_done=None):
         """Sign out of Google account."""
+        if self._sign_in_poll is not None:
+            self._sign_in_poll.cancel()
+            self._sign_in_poll = None
+            self._signing_in = False
         if platform != "android" or not self._java or not self._gso:
             self._token = None
             self._initialized = False
