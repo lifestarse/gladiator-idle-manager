@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """ScriptManager _ManagerAsyncMixin — background force-run (UI Run button)."""
 from __future__ import annotations
 import logging
@@ -33,6 +33,18 @@ class _ManagerAsyncMixin:
             return False
         self._cancel_flag.set()
         return True
+
+    def join_async(self, timeout: float) -> bool:
+        """Wait up to `timeout` seconds for the background run to end.
+
+        Returns True when no run is in flight anymore. Pair with
+        cancel_async() — joining an uncancelled unlimited run just waits
+        out the timeout.
+        """
+        thread = self._async_thread
+        if thread is not None:
+            thread.join(timeout)
+        return not self.is_running_async()
 
     def run_on_demand_async(
         self, engine, name: str,

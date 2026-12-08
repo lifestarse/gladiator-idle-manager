@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Scaffold-level tests for the save-schema migration mechanism.
 
 These exercise the register_migration helper and the _apply_save_data
@@ -41,6 +41,7 @@ def test_save_writes_current_schema_version(engine):
 
 def test_register_migration_rejects_duplicate(migration_sandbox):
     from game.engine._shared import register_migration
+    migration_sandbox._SAVE_MIGRATIONS.pop(0, None)
 
     @register_migration(0)
     def _m0(d): return d
@@ -71,6 +72,7 @@ def test_register_migration_rejects_negative(migration_sandbox):
 def test_v0_migration_runs_on_legacy_save(migration_sandbox, engine):
     """A v0 save (no schema_version) goes through the registered migration."""
     from game.engine._shared import register_migration
+    migration_sandbox._SAVE_MIGRATIONS.pop(0, None)
 
     @register_migration(0)
     def _v0_to_v1(data):
@@ -123,3 +125,33 @@ def test_future_save_version_warns_but_loads(migration_sandbox, engine, caplog):
     with caplog.at_level(logging.WARNING, logger="game.engine.persistencereadmixin"):
         engine._apply_save_data(data)
     assert any("newer than supported" in rec.message for rec in caplog.records)
+
+
+def test_migration_chain_has_no_gaps():
+    """Every version below CURRENT_SAVE_VERSION has a step — a gap used to
+    stop the walk silently and strand older saves below it."""
+    from game.engine._shared import _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
+    assert sorted(_SAVE_MIGRATIONS) == list(range(CURRENT_SAVE_VERSION))
+
+
+def test_verify_migration_chain_rejects_a_gap(migration_sandbox):
+    migration_sandbox._SAVE_MIGRATIONS.pop(0, None)
+    with pytest.raises(RuntimeError, match="gaps"):
+        migration_sandbox.verify_migration_chain()
+
+
+def test_v0_save_walks_the_whole_chain(engine):
+    """A pre-versioning save must still get the v1→v2 cleanup."""
+    engine.save()
+    with open(engine.SAVE_PATH, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    data.pop("schema_version", None)
+    data["event_log"] = [
+        {"t": 1784943830, "type": "battle", "result": "victory", "tier": 1},
+        {"t": 1784943830, "type": "battle_end", "result": "victory",
+         "tier": 1, "skipped": []},
+    ]
+
+    engine._apply_save_data(data)
+
+    assert [e["type"] for e in engine.event_log] == ["battle"]

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Save-schema migrations.
 
 Each function is registered via `register_migration(N)` and transforms a
@@ -9,6 +9,17 @@ This module exists purely for its import side effect (registration), so
 `game/engine/__init__.py` imports it — never call these directly.
 """
 from game.engine._shared import register_migration
+
+
+@register_migration(0)
+def _v0_to_v1(data):
+    """Identity step: schema v1 only started stamping "schema_version".
+
+    Saves written before versioning have the v1 layout; this step exists so
+    they still walk the rest of the chain (v1 → v2 and later) instead of
+    stopping at the first missing link.
+    """
+    return data
 
 
 @register_migration(1)

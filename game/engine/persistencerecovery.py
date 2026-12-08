@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Save-file recovery: candidate fallback (.tmp/.bak) + corrupt quarantine.
 
 Why candidates exist: _write_save_to_disk writes ".tmp", refreshes ".bak",
@@ -9,13 +9,16 @@ save sat in ".tmp" and the previous good one in ".bak". load() used to
 treat "no primary" as a fresh install and silently reset the player to
 zero. These helpers make load() recover instead of wiping progress.
 
-Candidate order (first parseable JSON object wins):
+Candidate order (first candidate that parses AND applies wins):
   1. primary          — the normal case.
   2. primary + .tmp   — a fully-written save whose final os.replace never
                         ran; when the primary is missing this is the NEWEST
                         data on disk. A half-written .tmp fails the JSON
                         parse and falls through harmlessly.
   3. primary + .bak   — the previous rotation's backup.
+
+A candidate that parses but fails to apply (structurally broken save) falls
+through to the next one exactly like an unparseable file does.
 
 Plain functions (not a mixin): they need only a path, and keeping them out
 of persistencereadmixin keeps that module within the 10 KB file budget.
@@ -76,34 +79,44 @@ def quarantine_primary(save_path):
         return False
 
 
-def read_save_with_fallback(save_path):
-    """Locate the freshest readable save state for save_path.
+def load_with_fallback(save_path, apply, apply_faults):
+    """Apply the freshest usable save state for save_path.
 
-    Returns (data, is_first_launch, load_failed):
-      data            — parsed save dict, or None when nothing usable exists.
+    `apply(data)` is tried on each parseable candidate in order; one that
+    raises an exception from `apply_faults` is logged and skipped, so a
+    primary that parses but cannot be applied falls back to .tmp/.bak
+    instead of starting the player over. The caller must make `apply`
+    overwrite every saved field, so a failed attempt leaves nothing behind
+    once a later candidate applies.
+
+    Returns (applied, is_first_launch, load_failed):
+      applied         — True when some candidate was applied.
       is_first_launch — True only when NO candidate file exists at all
                         (brand-new install; drives the language picker).
-      load_failed     — True when an unreadable primary is still present at
+      load_failed     — True when an unusable primary is still present at
                         save_path (quarantine failed); save() must stay
                         blocked so it can't overwrite the player's file.
     """
-    exists = {s: os.path.exists(save_path + s) for s in _CANDIDATE_SUFFIXES}
-    if not any(exists.values()):
-        return None, True, False
+    if not any(os.path.exists(save_path + s) for s in _CANDIDATE_SUFFIXES):
+        return False, True, False
     for suffix in _CANDIDATE_SUFFIXES:
         data = try_read_save(save_path + suffix)
         if data is None:
             continue
+        try:
+            apply(data)
+        except apply_faults:
+            _log.exception(
+                "[ENGINE] save candidate '%s' parsed but failed to apply",
+                suffix or "primary")
+            continue
         if suffix:
             _log.warning(
                 "[ENGINE] primary save unusable — recovered from '%s'", suffix)
-            if exists[""]:
-                # Primary exists but did not parse: move it aside NOW so
-                # the next save's rotation can't clobber the good backup
-                # we just recovered from.
-                quarantine_primary(save_path)
-        return data, False, False
-    # Every present candidate is unreadable → fresh start, but only if the
-    # broken primary is safely out of the way.
-    load_failed = not quarantine_primary(save_path) if exists[""] else False
-    return None, False, load_failed
+            # Move the bad primary aside NOW so the next save's rotation
+            # can't clobber the good backup we just recovered from.
+            quarantine_primary(save_path)
+        return True, False, False
+    # No candidate is usable → fresh start, but only if the broken primary
+    # is safely out of the way.
+    return False, False, not quarantine_primary(save_path)

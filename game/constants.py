@@ -1,4 +1,4 @@
-# Build: 17
+# Build: 18
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -56,12 +56,19 @@ ACCESSORY_HP_MULT = 5          # accessory HP bonus multiplied by 5
 # --- Economy: diamond shop / expedition ---
 RENAME_COST_DIAMONDS = 25
 EXPEDITION_SLOT_BASE_COST = 200  # doubles each purchase
+DIAMOND_HEAL_COST_PER_INJURY = 10  # "Divine Surgeon": per injury, min one injury's worth
 
 # --- Injury healing ---
 INJURY_HEAL_BASE_COST = 50       # base gold cost to heal an injury
 
 # --- Event log ---
 EVENT_LOG_MAX = 200              # entries kept in engine.event_log (and saved)
+BATTLE_LOG_MAX_ENTRIES = 100     # battles kept in engine.battle_log (and saved)
+
+# --- Squad scripts ---
+# How long engine.load() waits for a cancelled background script to stop
+# before swapping in the loaded ScriptManager (seconds).
+SCRIPT_CANCEL_JOIN_TIMEOUT = 2.0
 
 # --- Stamina / Fatigue ---
 STAMINA_MAX = 100

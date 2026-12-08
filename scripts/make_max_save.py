@@ -48,7 +48,6 @@ def build_max_save(eng):
     eng.diamonds = 10_000
     eng.total_gold_earned = 100_000_000.0
     eng.total_gold_spent_equipment = 1_000_000
-    eng.surgeon_uses = 5
 
     # --- Arena / records ---
     # Tier kept LOW (5) so user can't insta-wipe by tapping auto-battle

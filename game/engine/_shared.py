@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """Internal shared imports for game.engine submodules."""
 import json
 import logging
@@ -12,7 +12,7 @@ from game.models import (
     Fighter, Enemy, Boss, FIGHTER_CLASSES,
     DifficultyScaler, EQUIPMENT_SLOTS,
     get_upgrade_tier, item_display_name, get_max_upgrade,
-    get_dynamic_shop_items, fmt_num, get_boss_name, Result,
+    fmt_num, get_boss_name, Result,
 )
 from game.slots import SLOTS
 from game.localization import (t, get_language, set_language,
@@ -25,14 +25,16 @@ import game.achievements as _ach_module
 from game.constants import (
     STARTING_GOLD, RENAME_COST_DIAMONDS, EXPEDITION_SLOT_BASE_COST,
     HP_HEAL_TIER_MULT, HP_HEAL_DIVISOR, INJURY_HEAL_BASE_COST,
-    EVENT_LOG_MAX, SHARD_TIER_COUNT, BATTLE_SPEED_OPTIONS,
+    EVENT_LOG_MAX, BATTLE_LOG_MAX_ENTRIES, SCRIPT_CANCEL_JOIN_TIMEOUT,
+    DIAMOND_HEAL_COST_PER_INJURY, SHARD_TIER_COUNT, BATTLE_SPEED_OPTIONS,
     EXPEDITION_SHARD_MIN, EXPEDITION_SHARD_MAX,
     EXPEDITION_EXTRA_INJURY_DANGER_MULT,
     PLAYER_MAX_LEVEL, PLAYER_XP_BASE, PLAYER_XP_EXPO,
     PLAYER_XP_PER_ARENA_WIN, PLAYER_XP_PER_TIER, PLAYER_XP_PER_BOSS_KILL,
     PLAYER_XP_PER_EXPEDITION, PLAYER_XP_PER_ACHIEVEMENT, FEATURE_UNLOCKS,
 )
-from game.story import TUTORIAL_STEPS, STORY_CHAPTERS, get_pending_tutorial
+from game.story import (TUTORIAL_STEPS, STORY_CHAPTERS, get_pending_tutorial,
+                        quest_display_name)
 from game.data_loader import data_loader
 from game.mutators import mutator_registry
 
@@ -48,10 +50,11 @@ def default_shards():
 CURRENT_SAVE_VERSION = 2
 # Migrations run sequentially: key N transforms schema version N → N+1.
 # Saves without "schema_version" are treated as version 0. Register new
-# migrations via `register_migration(from_version)` so typos and version
-# gaps are caught at import time, not in the field when a player's save
-# silently falls through the loader. The migration functions themselves
-# live in game/engine/_migrations.py, imported by the package __init__.
+# migrations via `register_migration(from_version)` (catches typos and
+# duplicates at decoration time); the package __init__ then calls
+# `verify_migration_chain()` right after importing game/engine/_migrations.py,
+# so a version gap fails the import instead of silently stopping a player's
+# save half-way up the chain in the field.
 _SAVE_MIGRATIONS = {}
 
 
@@ -91,3 +94,18 @@ def register_migration(from_version):
         return fn
 
     return _decorator
+
+
+def verify_migration_chain():
+    """Raise if any step 0 → CURRENT_SAVE_VERSION has no registered migration.
+
+    The loader walks versions one by one; a missing step would leave every
+    later migration unreachable for saves below the gap. A step whose
+    format did not change still needs an identity migration.
+    """
+    missing = [v for v in range(CURRENT_SAVE_VERSION) if v not in _SAVE_MIGRATIONS]
+    if missing:
+        raise RuntimeError(
+            f"save migration chain has gaps: no migration registered for "
+            f"version(s) {missing} (CURRENT_SAVE_VERSION={CURRENT_SAVE_VERSION})"
+        )

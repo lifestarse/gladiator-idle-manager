@@ -1,7 +1,8 @@
-# Build: 1
+# Build: 2
 """LoreScreen _StatsQuestsMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
+from game.story import quest_display_name
 
 
 class _StatsQuestsMixin:
@@ -151,7 +152,7 @@ class _StatsQuestsMixin:
                     done = quest["id"] in engine.quests_completed
                     check_mark = "✓  " if done else "·  "
                     q_color = ACCENT_GREEN if done else TEXT_PRIMARY
-                    q_name = t("qst_" + quest['id'] + "_name")
+                    q_name = quest_display_name(quest)
                     q_desc = t("qst_" + quest['id'] + "_desc")
 
                     row = BoxLayout(

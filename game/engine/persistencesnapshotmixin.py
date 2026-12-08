@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """GameEngine _PersistenceSnapshotMixin — save-state snapshot assembly."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -11,7 +11,11 @@ class _PersistenceSnapshotMixin:
         Split out so `save` can serialize synchronously and `save_async`
         can ship the dict off to a background thread for the expensive
         JSON dump + disk write. Both paths must see an identical state
-        snapshot, so we eagerly flatten mutable structures here.
+        snapshot, so we eagerly flatten mutable structures here: every list
+        and dict below is a COPY, never the live engine collection — the
+        worker's json.dump (and the cloud upload) would otherwise serialize
+        a list the main thread appends to mid-dump, e.g. an achievement id
+        next to the diamond count from before its reward.
 
         Runs under state_lock: the async script runner mutates engine
         state from a worker thread between its own lock acquisitions, and
@@ -45,10 +49,9 @@ class _PersistenceSnapshotMixin:
                 # snapshot. Also trims legacy oversize logs inline.
                 "battle_log": [
                     self._trim_battle_log_entry(entry)
-                    for entry in self.battle_log[-200:]
+                    for entry in self.battle_log[-BATTLE_LOG_MAX_ENTRIES:]
                 ],
                 "event_log": self.event_log[-EVENT_LOG_MAX:],
-                "surgeon_uses": self.surgeon_uses,
                 "total_gold_earned": self.total_gold_earned,
                 "run_number": self.run_number,
                 "run_kills": self.run_kills,
@@ -57,20 +60,24 @@ class _PersistenceSnapshotMixin:
                 "best_record_kills": self.best_record_kills,
                 "total_runs": self.total_runs,
                 "diamonds": self.diamonds,
-                "achievements_unlocked": self.achievements_unlocked,
+                "achievements_unlocked": list(self.achievements_unlocked),
                 "bosses_killed": self.bosses_killed,
                 "story_chapter": self.story_chapter,
-                "quests_completed": self.quests_completed,
-                "tutorial_shown": self.tutorial_shown,
+                "quests_completed": list(self.quests_completed),
+                "tutorial_shown": list(self.tutorial_shown),
                 "extra_expedition_slots": self.extra_expedition_slots,
                 "fastest_t15_time": self.fastest_t15_time,
                 "run_start_time": self.run_start_time,
+                # All fighters dead, defeat popup not yet confirmed: load()
+                # finishes the run reset instead of handing out a fresh
+                # fighter on top of the lost run's gold/tier/inventory.
+                "pending_reset": self._pending_reset,
                 "ads_removed": self.ads_removed,
                 "review_shown_after_first_purchase": self._review_shown_after_first_purchase,
                 "active_mutators": list(self.active_mutators),
                 "inventory": [dict(i) if isinstance(i, dict) else i
                               for i in self.inventory],
-                "shards": self.shards,
+                "shards": dict(self.shards),
                 # Requested, not active: while the chosen language's pack is
                 # still missing (offline first launch after an update), the
                 # active language is the "en" fallback and saving that would
@@ -81,9 +88,9 @@ class _PersistenceSnapshotMixin:
                 "total_gold_spent_equipment": self.total_gold_spent_equipment,
                 "total_injuries_healed": self.total_injuries_healed,
                 "total_expeditions_completed": self.total_expeditions_completed,
-                "completed_expedition_ids": self.completed_expedition_ids,
+                "completed_expedition_ids": list(self.completed_expedition_ids),
                 "cloud_sync_enabled": self.cloud_sync_enabled,
-                "lore_unlocked": self.lore_unlocked,
+                "lore_unlocked": list(self.lore_unlocked),
                 "scripts": self.scripts.to_dict() if hasattr(self, "scripts") else {},
                 "sound_volume": self.sound_volume,
                 "battle_speed": self.battle_speed,

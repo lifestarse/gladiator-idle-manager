@@ -1,4 +1,4 @@
-# Build: 18
+# Build: 19
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -52,6 +52,10 @@ class GameEngine(
         # the automated high-frequency mutators are the race surface that
         # matters.
         self.state_lock = threading.RLock()
+        # Save I/O: one writer at a time on the shared ".tmp" path (see
+        # _write_save_to_disk), and the save_async pending-slot guard.
+        self._save_write_lock = threading.Lock()
+        self._save_async_lock = threading.Lock()
 
         # --- Load data from JSON files ---
         data_loader.load_all()
@@ -66,12 +70,13 @@ class GameEngine(
         self.total_wins = 0
         self.total_deaths = 0
         self.graveyard: list[dict] = []
-        self.current_enemy: Enemy | None = None  # first preview enemy
-        self.preview_enemies: list[Enemy] = []
-        self._revenge_common: list[Enemy] = []  # survivors from lost common fight
-        self._revenge_boss: list[Enemy] = []    # survivor boss from lost boss fight
+        # Unsaved battle leftovers: preview/current enemy, revenge waves,
+        # deferred permadeath reset, flee forfeit, queued battle-end scripts.
+        self._reset_transient_battle_state()
+        # True only while _post_battle_check emits battle_end (defers the
+        # on_battle_end scripts out of the battle call stack).
+        self._battle_resolving = False
         self.expedition_log: list[str] = []
-        self.surgeon_uses = 0
         self.total_gold_earned = 0.0
 
         # --- Run tracking ---
@@ -102,7 +107,7 @@ class GameEngine(
         # expedition_completed_specific achievements; locale-independent).
         self.completed_expedition_ids: list[str] = []
         self.lore_unlocked: list[str] = []
-        self.run_start_time = 0.0  # timestamp when current run started
+        self.run_start_time = time.time()  # timestamp when current run started
 
         # Inventory: list of item dicts (unequipped equipment)
         self.inventory: list[dict] = []
@@ -182,10 +187,6 @@ class GameEngine(
         # — a level-up banner missed because the app closed is not worth
         # re-showing on next launch.
         self.pending_level_ups: list[int] = []
-
-        # Gold forfeited by the last flee (stop_auto_battle). Transient —
-        # read by the arena to report the cost, not persisted.
-        self.last_flee_forfeit = 0
 
         # Auto-battle speed multiplier — one of BATTLE_SPEED_OPTIONS.
         # Turn cadence = BATTLE_AUTO_INTERVAL / battle_speed. Set from the
