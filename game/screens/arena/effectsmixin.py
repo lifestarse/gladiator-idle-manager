@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """ArenaScreen _EffectsMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -258,7 +258,6 @@ class _EffectsMixin:
             (t("level_up"), "15sp", ACCENT_CYAN),
             (f"LV {level}", "13sp", TEXT_PRIMARY),
         ]
-        engine = App.get_running_app().engine
         just_opened = [name for name, lvl in FEATURE_UNLOCKS.items()
                        if lvl == level]
         if just_opened:

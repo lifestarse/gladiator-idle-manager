@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """IAPManager _IapAndroidPurchaseMixin — purchase flow."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log, _PRODUCT_ID_TO_KEY
@@ -32,8 +32,14 @@ class _IapAndroidPurchaseMixin:
         return False
 
     def _handle_purchase(self, purchase):
-        """Acknowledge or consume and deliver a purchase."""
-        from jnius import autoclass, PythonJavaClass, java_method
+        """Acknowledge or consume and deliver a purchase.
+
+        Reached from onPurchasesUpdated and from queryPurchasesAsync
+        (process_owned_purchases / restore), so the same purchase can arrive
+        twice; an in-flight consume/ack for its token makes the second a
+        no-op (Play itself rejects a second consume of one token).
+        """
+        from jnius import autoclass
 
         PurchaseState = autoclass(
             "com.android.billingclient.api.Purchase$PurchaseState"
@@ -47,6 +53,11 @@ class _IapAndroidPurchaseMixin:
         # Get the product IDs from purchase
         products = purchase.getProducts()
         product_id = products.get(0) if products.size() > 0 else None
+        token = purchase.getPurchaseToken()
+        if (f"consume:{token}" in self._live_listeners
+                or f"ack:{token}" in self._live_listeners):
+            _log.info("[IAP] Purchase already being finished: %s", product_id)
+            return
 
         if self._is_consumable(product_id):
             # Consumable: must call consumeAsync to allow re-purchase
@@ -65,12 +76,14 @@ class _IapAndroidPurchaseMixin:
         ConsumeParams = autoclass(
             "com.android.billingclient.api.ConsumeParams"
         )
+        token = purchase.getPurchaseToken()
         params = (
             ConsumeParams.newBuilder()
-            .setPurchaseToken(purchase.getPurchaseToken())
+            .setPurchaseToken(token)
             .build()
         )
         manager = self
+        key = f"consume:{token}"
 
         class _ConsumeListener(PythonJavaClass):
             __javainterfaces__ = [
@@ -90,13 +103,15 @@ class _IapAndroidPurchaseMixin:
                     _log.warning("[IAP] onConsumeResponse error: %s", e)
                     code = -1
                 Clock.schedule_once(
-                    lambda dt: manager._on_consumed(product_id, code), 0,
+                    lambda dt: manager._on_consumed(product_id, code, key), 0,
                 )
 
-        self._consume_listener = _ConsumeListener()
-        self._billing_client.consumeAsync(params, self._consume_listener)
+        self._billing_client.consumeAsync(
+            params, self._hold_listener(key, _ConsumeListener())
+        )
 
-    def _on_consumed(self, product_id, response_code):
+    def _on_consumed(self, product_id, response_code, listener_key):
+        self._release_listener(listener_key)
         from jnius import autoclass
         OK = autoclass(
             "com.android.billingclient.api.BillingClient$BillingResponseCode"
@@ -105,6 +120,8 @@ class _IapAndroidPurchaseMixin:
             _log.info("[IAP] Purchase consumed: %s", product_id)
             self._deliver_product(product_id)
         else:
+            # The purchase stays owned-but-unconsumed in Play; the next
+            # process_owned_purchases (resume / next launch) retries it.
             _log.error("[IAP] Consume failed: %s", response_code)
             self._fire_failure(f"Consume error: {response_code}")
 
@@ -115,12 +132,14 @@ class _IapAndroidPurchaseMixin:
         AcknowledgePurchaseParams = autoclass(
             "com.android.billingclient.api.AcknowledgePurchaseParams"
         )
+        token = purchase.getPurchaseToken()
         params = (
             AcknowledgePurchaseParams.newBuilder()
-            .setPurchaseToken(purchase.getPurchaseToken())
+            .setPurchaseToken(token)
             .build()
         )
         manager = self
+        key = f"ack:{token}"
 
         class _AckListener(PythonJavaClass):
             __javainterfaces__ = [
@@ -142,15 +161,17 @@ class _IapAndroidPurchaseMixin:
                     code = -1
                 Clock.schedule_once(
                     lambda dt: manager._on_acknowledged(
-                        product_id, code
+                        product_id, code, key
                     ),
                     0,
                 )
 
-        self._ack_listener = _AckListener()
-        self._billing_client.acknowledgePurchase(params, self._ack_listener)
+        self._billing_client.acknowledgePurchase(
+            params, self._hold_listener(key, _AckListener())
+        )
 
-    def _on_acknowledged(self, product_id, response_code):
+    def _on_acknowledged(self, product_id, response_code, listener_key):
+        self._release_listener(listener_key)
         from jnius import autoclass
 
         OK = autoclass(
@@ -173,8 +194,10 @@ class _IapAndroidPurchaseMixin:
             _log.info("[IAP] Delivered: %s", key)
         else:
             # No session callback: the purchase completed outside the UI
-            # flow (app crashed/restarted between charge and consume, and
-            # Play re-delivered it via onPurchasesUpdated at connection).
+            # flow — found by process_owned_purchases (queryPurchasesAsync on
+            # connect/resume: a pending payment that cleared while the app
+            # was closed, or a consume interrupted by a crash) or by restore.
+            # Play does NOT re-send those via onPurchasesUpdated by itself.
             # A consumable has already been consumed at this point — if we
             # only log, the player paid and got nothing. Grant directly.
             self._deliver_without_callback(key, product_id)
@@ -189,7 +212,11 @@ class _IapAndroidPurchaseMixin:
                 _log.error("[IAP] Delivered (no callback, no engine): %s", product_id)
                 return
             if key == "remove_ads":
+                if engine.ads_removed:
+                    return  # already granted — owned purchase seen on connect
                 engine.purchase_remove_ads()
+                from game.ads import ad_manager
+                ad_manager.hide_banner()
             else:
                 result = engine.purchase_diamonds(key)
                 if not result.ok:

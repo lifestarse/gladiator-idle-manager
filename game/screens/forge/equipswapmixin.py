@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """ForgeScreen _EquipSwapMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 

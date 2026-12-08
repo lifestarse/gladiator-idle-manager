@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """GameEngine _CoreLifecycleMixin — roguelike reset, idle tick, dirty flags."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module

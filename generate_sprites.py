@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """
 Gladiator Idle Manager - Complete Pixel Art Sprite Generator
 Generates ALL game art assets in retro SNES pixel art style using PIL/Pillow.
@@ -1252,7 +1252,6 @@ def _add_rarity_border(img, rarity):
 
     # Corner ornaments for legendary
     if rarity == 'legendary':
-        gold = c('gold')
         gold_hi = c('gold_hi')
         # Top-left
         for dx, dy in [(2, 2), (3, 2), (2, 3)]:

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """AdManager _AdsAndroidInitMixin — UMP consent → MobileAds init → preload.
 
 Init chain (all async; every event arrives through _AdsListener.onAdEvent
@@ -7,7 +7,11 @@ on the Android UI thread and is re-scheduled onto the Kivy thread):
     init() → AdsBridge.gatherConsent()
         → "consent" ready/…error    (UMP form is shown here when required)
         → canRequestAds()? → AdsBridge.initMobileAds()
-        → "init" complete → preload interstitial/rewarded (+banner if wanted)
+        → "init" complete → preload interstitial (+banner if wanted)
+
+Rewarded ads are loaded only on demand (AdManager.load_rewarded): nothing in
+the game shows one yet, and preloading a unit that is never shown only
+burns user traffic and drags the unit's show rate down.
 
 Consent degrades safely: if the UMP info update fails (e.g. offline), an
 answer cached by UMP from an earlier session still allows ads
@@ -85,7 +89,6 @@ class _AdsAndroidInitMixin:
         self._initialized = True
         _log.info("[AdManager] Mobile Ads initialized — preloading")
         self._load_interstitial_android()
-        self._load_rewarded_android()
         if self._banner_wanted:
             self._show_banner_android()
 
@@ -95,7 +98,19 @@ class _AdsAndroidInitMixin:
         delay = self._retry_delays.get(kind, RETRY_DELAY_INITIAL)
         self._retry_delays[kind] = min(delay * 2, RETRY_DELAY_MAX)
         _log.info("[AdManager] %s load failed — retry in %.0fs", kind, delay)
-        Clock.schedule_once(lambda dt: reload_fn(), delay)
+        self._cancel_retry(kind)
+        self._retry_events[kind] = Clock.schedule_once(
+            lambda dt: self._run_retry(kind, reload_fn), delay
+        )
+
+    def _run_retry(self, kind, reload_fn):
+        self._retry_events.pop(kind, None)
+        reload_fn()
+
+    def _cancel_retry(self, kind):
+        event = self._retry_events.pop(kind, None)
+        if event is not None:
+            event.cancel()
 
     def _reset_retry(self, kind):
         self._retry_delays.pop(kind, None)

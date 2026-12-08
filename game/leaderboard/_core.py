@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """LeaderboardManager core."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fix_classloader, _log
@@ -158,30 +158,18 @@ class LeaderboardManager(_LeaderSubmitMixin, _LeaderViewMixin):
                 callback(False)
 
     def _get_client(self):
-        """Get LeaderboardsClient."""
-        if not self._initialized:
+        """Get LeaderboardsClient (Play Games v2: PlayGames only).
+
+        The old fallback Games.getLeaderboardsClient(activity, account) is
+        a v1 API — play-services-games-v2 has no such method, so it could
+        only ever raise.
+        """
+        if not self._initialized or "PlayGames" not in self._java:
             return None
         try:
             activity = self._java["PythonActivity"].mActivity
-
-            # Try PlayGames API first
-            if "PlayGames" in self._java:
-                try:
-                    return self._java["PlayGames"].getLeaderboardsClient(activity)
-                except Exception as _e:
-                    _log.warning("Suppressed exception: %s", _e)
-
-            # Fallback
-            from jnius import autoclass
-            Games = autoclass("com.google.android.gms.games.Games")
-            account = self._account
-            if account is None:
-                account = self._java["GoogleSignIn"].getLastSignedInAccount(activity)
-                if account is not None:
-                    self._account = account
-            if account is None:
-                return None
-            return Games.getLeaderboardsClient(activity, account)
+            return self._java["PlayGames"].getLeaderboardsClient(activity)
         except Exception as exc:
+            # JNI boundary: Play Games failures arrive as Java exceptions.
             _log.info("[Leaderboard] Get client error: %s", exc)
             return None

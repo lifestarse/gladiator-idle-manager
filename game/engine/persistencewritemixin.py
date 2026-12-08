@@ -1,4 +1,4 @@
-# Build: 14
+# Build: 15
 """GameEngine _PersistenceWriteMixin — save-to-disk + async save worker."""
 import shutil
 import threading
@@ -125,29 +125,35 @@ class _PersistenceWriteMixin:
         return data
 
     def save_async(self, on_done=None):
-        """Save without blocking the main thread.
+        """Save without blocking the main thread; returns the snapshot.
 
         Snapshot assembly (fighter.to_dict, list copies) still runs on the
         caller's thread to avoid races with gameplay mutation, but the
         expensive bit — JSON serialization + atomic file write — runs on a
         daemon worker thread.
 
-        Coalescing: if the user triggers save_async() rapidly (e.g. bulk
-        IAP purchases), only the most recent snapshot is persisted. Older
-        pending snapshots are dropped before they hit disk — no point
-        writing state that's already stale, and it prevents the file-access
-        collisions we saw when each call spawned its own thread.
+        Coalescing (_queue_async_write): if the user triggers save_async()
+        rapidly (e.g. bulk IAP purchases), only the newest snapshot (by
+        generation) is persisted. Older pending snapshots are
+        dropped before they hit disk — no point writing state that's
+        already stale, and it prevents the file-access collisions we saw
+        when each call spawned its own thread.
 
         `on_done(ok)` (optional) is invoked on the worker thread when the
         write this particular call was queued for completes. If the call
-        was coalesced away by a later save_async(), the prior callback is
-        still fired with the outcome of the merged (latest) write.
+        was coalesced away by a later save_async(), the callback still
+        fires, with the outcome of the merged (latest) write.
+
+        Returns the snapshot dict that was queued (so a cloud upload can
+        ship exactly what was written locally), or None when saving is
+        blocked after a failed load.
         """
         if getattr(self, '_load_failed', False):
             self._notify_save_issue("save_blocked_toast")
-            return
+            return None
         data, generation = self._snapshot_for_write()
         self._queue_async_write(data, on_done, generation)
+        return data
 
     def _queue_async_write(self, data, on_done=None, generation=None):
         """Put `data` in the save worker's pending slot (see save_async).

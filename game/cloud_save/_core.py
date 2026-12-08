@@ -1,7 +1,8 @@
-# Build: 6
+# Build: 7
 """CloudSaveManager core."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log
+from game.common.coalescing import LatestOnlyWorker
 from .cloudauthmixin import _CloudAuthMixin
 from .cloudiomixin import _CloudIOMixin
 from game.localization import t
@@ -30,6 +31,8 @@ def resolve_auto_sync(engine, cloud_data) -> str:
 class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
     def __init__(self):
         self._token = None
+        self._token_lock = threading.Lock()   # serializes 401 renewals
+        self._account = None                  # GoogleSignInAccount (android)
         self._file_id = None
         self._initialized = False
         self._signing_in = False
@@ -50,6 +53,10 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
         # NOT let a fresh/lesser local save stream up over a real cloud
         # save — that is what silently destroyed progress before.
         self.autosync_uploads = False
+        # One upload at a time, newest snapshot wins (see upload_save).
+        self._upload_worker = LatestOnlyWorker(
+            self._upload_blocking, name="CloudSave upload",
+            failure_result=(False, UPLOAD_FAILED))
 
     def init(self):
         """Load Google classes and try silent sign-in (all on main thread).
@@ -110,5 +117,3 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
             return ""
         return t(self._status_key, **self._status_params)
 
-    def _api_headers(self):
-        return {"Authorization": f"Bearer {self._token}"}

@@ -1,4 +1,4 @@
-# Build: 67
+# Build: 68
 """
 Gladiator Idle Manager — roguelike-manager.
 Permadeath resets the run. Stats distributed manually. Fighter classes.
@@ -32,7 +32,7 @@ from game.localization import _BUNDLED_FONT_FILES, _register_fonts
 from game.widgets import AutoShrinkLabel, MinimalButton
 from game.ads import ad_manager
 from game.iap import iap_manager, PRODUCTS
-from game.cloud_save import cloud_save_manager
+from game.cloud_save import cloud_save_manager, NO_CLOUD_SAVE
 from game.leaderboard import leaderboard_manager
 from game.ui_helpers import bind_text_wrap
 

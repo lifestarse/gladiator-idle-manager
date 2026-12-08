@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """IAPManager _IapAndroidInitMixin — Billing Client init (Billing Library v8)."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log
@@ -22,9 +22,6 @@ class _IapAndroidInitMixin:
             )
             PurchasesUpdatedListener = (
                 "com.android.billingclient.api.PurchasesUpdatedListener"
-            )
-            BillingResponseCode = autoclass(
-                "com.android.billingclient.api.BillingClient$BillingResponseCode"
             )
 
             manager = self  # closure ref
@@ -71,8 +68,10 @@ class _IapAndroidInitMixin:
 
                 @java_method("()V")
                 def onBillingServiceDisconnected(self_inner):
-                    _log.warning("[IAP] Billing service disconnected")
-                    manager._initialized = False
+                    # Binder thread → Kivy thread, like every other callback.
+                    Clock.schedule_once(
+                        lambda dt: manager._on_billing_disconnected(), 0
+                    )
 
             self._purchase_listener = _PurchaseListener()
             self._state_listener = _StateListener()
@@ -87,8 +86,10 @@ class _IapAndroidInitMixin:
                 .enableOneTimeProducts()
                 .build()
             )
-            # v8: the library re-establishes dropped service connections
-            # itself; onBillingSetupFinished fires again after a reconnect.
+            # v8: the library re-establishes a dropped connection lazily, on
+            # the next BillingClient call. purchase() refuses while
+            # _initialized is False and so never makes that call — hence
+            # the explicit startConnection backoff in _schedule_reconnect.
             builder.enableAutoServiceReconnection()
             self._billing_client = builder.build()
             self._billing_client.startConnection(self._state_listener)
@@ -108,11 +109,39 @@ class _IapAndroidInitMixin:
 
         if response_code == OK:
             self._initialized = True
+            self._reconnect_delay = BILLING_RECONNECT_DELAY_INITIAL_S
             _log.info("[IAP] Billing connected — querying products")
             self._query_product_details()
+            self.process_owned_purchases()
         else:
             _log.error("[IAP] Billing setup failed, code=%s", response_code)
             self._initialized = False
+            self._schedule_reconnect()
+
+    def _on_billing_disconnected(self):
+        _log.warning("[IAP] Billing service disconnected")
+        self._initialized = False
+        self._schedule_reconnect()
+
+    def _schedule_reconnect(self):
+        """Retry startConnection with exponential backoff (Kivy thread)."""
+        if self._billing_client is None or self._reconnect_event is not None:
+            return
+        delay = self._reconnect_delay
+        self._reconnect_delay = min(delay * 2, BILLING_RECONNECT_DELAY_MAX_S)
+        _log.info("[IAP] Billing reconnect in %.0fs", delay)
+        self._reconnect_event = Clock.schedule_once(self._reconnect, delay)
+
+    def _reconnect(self, dt):
+        self._reconnect_event = None
+        if self._initialized or self._billing_client is None:
+            return  # the library's own reconnection got there first
+        from jnius import JavaException
+        try:
+            self._billing_client.startConnection(self._state_listener)
+        except JavaException as e:
+            _log.error("[IAP] Billing reconnect failed: %s", e)
+            self._schedule_reconnect()
 
     def _query_product_details(self):
         """Query product details from Google Play."""
@@ -147,6 +176,7 @@ class _IapAndroidInitMixin:
             )
 
             manager = self
+            key = self._next_listener_key("details")
 
             class _DetailsCb(PythonJavaClass):
                 __javainterfaces__ = [
@@ -169,14 +199,13 @@ class _IapAndroidInitMixin:
                     )
                     Clock.schedule_once(
                         lambda dt: manager._on_product_details_safe(
-                            details_snapshot
+                            details_snapshot, key
                         ),
                         0,
                     )
 
-            self._details_cb = _DetailsCb()
             self._billing_client.queryProductDetailsAsync(
-                params, self._details_cb
+                params, self._hold_listener(key, _DetailsCb())
             )
 
         except Exception as e:
@@ -217,8 +246,9 @@ class _IapAndroidInitMixin:
                 up.getStatusCode(),
             )
 
-    def _on_product_details_safe(self, details_snapshot):
+    def _on_product_details_safe(self, details_snapshot, listener_key):
         """Cache product details for later use in purchase flow."""
+        self._release_listener(listener_key)
         if not details_snapshot:
             _log.warning("[IAP] No product details returned")
             return

@@ -1,4 +1,4 @@
-# Build: 17
+# Build: 18
 """GladiatorIdleApp core."""
 from game.app._shared import *  # noqa: F401,F403
 from game.app._shared import _log
@@ -333,8 +333,12 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
                     # hold auto-upload so we don't clobber that newer save,
                     # and tell the user they can pull it. Otherwise this
                     # device holds the latest → resume auto-backup.
+                    # loaded_saved_at, not last_saved_at: the latter is
+                    # re-stamped with "now" by every snapshot (autosave,
+                    # on_pause, purchases), so it beat any cloud save and
+                    # the guard never held anything.
                     cloud_ts = result.get("saved_at", 0) or 0
-                    local_ts = getattr(engine, "last_saved_at", 0) or 0
+                    local_ts = getattr(engine, "loaded_saved_at", 0) or 0
                     if cloud_ts > local_ts:
                         engine.pending_notifications.append(t("cloud_newer_available"))
                         _log.info("[CloudSave] Cloud newer (other device) — auto-upload held")
@@ -343,7 +347,7 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
                         _log.info("[CloudSave] Resumed cloud auto-backup for this device")
                 else:
                     _log.info("[CloudSave] Local save present, device not synced — no action")
-            elif not success and result == "No cloud save found":
+            elif not success and result == NO_CLOUD_SAVE:
                 if synced:
                     # This device was synced but the cloud file is gone —
                     # re-seed it from local (creation, not overwrite).
@@ -420,16 +424,22 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
         # Async: JSON serialization + disk write happen on a worker thread.
         # Main-thread stall was the ~100-300ms CPU spike every 30s once the
         # battle_log grew past a few hundred KB.
-        self.engine.save_async()
-        if self._cloud_autosync_allowed():
-            cloud_save_manager.upload_save(self.engine._build_save_data())
+        save_data = self.engine.save_async()
+        # Upload exactly the snapshot written locally, so local and cloud
+        # carry the same saved_at (the startup "cloud newer" guard relies
+        # on it).
+        if save_data and self._cloud_autosync_allowed():
+            cloud_save_manager.upload_save(save_data)
 
     def on_pause(self):
         self.engine.save()
         return True
 
     def on_resume(self):
-        pass
+        # Purchases that completed while we were in the background (pending
+        # payments, a consume interrupted by the process being killed) are
+        # only reported by queryPurchasesAsync, never re-sent on their own.
+        iap_manager.process_owned_purchases()
 
     def on_stop(self):
         save_data = self.engine.save()

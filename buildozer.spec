@@ -4,7 +4,10 @@ package.name = gladiatoridle
 package.domain = com.gladiator
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,wav,ttf
-source.exclude_dirs = bin,.buildozer,.git,.claude
+# docs/ (published content packs — every version of every language, ~9 MB;
+# the client downloads them), tests/, scripts/ (offline tooling) and memory/
+# are never imported by the app. tests/test_buildozer_packaging.py guards it.
+source.exclude_dirs = bin,.buildozer,.git,.claude,docs,tests,scripts,memory
 # Only English ships in the APK; every other language is a downloadable pack
 # (game/remote_content/packs.py, published to docs/content/packs/). Saves
 # ~675 KB. en.json and the English base data in data/*.json are never excluded

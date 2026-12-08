@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """AdManager _AdsAndroidShowMixin — banner/interstitial/rewarded via shim."""
 from ._shared import (
     BANNER_ID,
@@ -17,6 +17,9 @@ class _AdsAndroidShowMixin:
         self._bridge.loadBanner(self._activity, BANNER_ID)
 
     def _hide_banner_android(self):
+        # A queued reload would call loadBanner, which makes the AdView
+        # VISIBLE again — after remove_ads was bought.
+        self._cancel_retry("banner")
         self._bridge.setBannerVisible(self._activity, False)
 
     def _on_banner_event(self, data):
@@ -25,8 +28,13 @@ class _AdsAndroidShowMixin:
             # remove_ads may have been bought while the request was in
             # flight — the wanted flag decides, not the load result.
             self._bridge.setBannerVisible(self._activity, self._banner_wanted)
-        elif data.startswith("load_failed") and self._banner_wanted:
-            self._retry_later("banner", self._show_banner_android)
+        elif data.startswith("load_failed"):
+            if self._banner_wanted:
+                self._retry_later("banner", self._show_banner_android)
+            else:
+                # loadBanner already made the AdView visible; don't leave
+                # an empty strip on screen for a player who removed ads.
+                self._hide_banner_android()
 
     # --- Interstitial ---
 

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Unit tests for the game.ads package state machine (Java shim faked).
 
 Device-only behavior (UMP consent form, real ad serving, reward payout UI)
@@ -77,7 +77,8 @@ def test_consent_ready_inits_then_preloads(monkeypatch):
     mgr._on_ad_event("init", "complete")
     assert mgr._initialized is True
     assert "loadInterstitial" in mgr._bridge.calls
-    assert "loadRewarded" in mgr._bridge.calls
+    # Nothing shows rewarded yet — no preload of a never-shown unit.
+    assert "loadRewarded" not in mgr._bridge.calls
     assert "loadBanner" not in mgr._bridge.calls  # banner not requested yet
 
 
@@ -107,6 +108,53 @@ def test_banner_load_respects_remove_ads_bought_mid_flight(monkeypatch):
     mgr._on_ad_event("banner", "loaded")
     assert ("setBannerVisible", False) in mgr._bridge.calls
     assert ("setBannerVisible", True) not in mgr._bridge.calls
+
+
+class _FakeClock:
+    def __init__(self):
+        self.events = []
+
+    def schedule_once(self, fn, timeout=0):
+        ev = _FakeEvent(fn)
+        self.events.append(ev)
+        return ev
+
+
+class _FakeEvent:
+    def __init__(self, fn):
+        self.fn = fn
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+
+
+def test_hide_banner_cancels_pending_banner_retry(monkeypatch):
+    import game.ads.adsandroidinitmixin as init_mx
+    clock = _FakeClock()
+    monkeypatch.setattr(init_mx, "Clock", clock)
+    mgr = _android_manager(monkeypatch)
+    mgr._initialized = True
+    mgr.show_banner()
+    mgr._on_ad_event("banner", "load_failed:3")
+    assert len(clock.events) == 1
+    mgr.hide_banner()  # remove_ads bought before the retry fired
+    assert clock.events[0].cancelled
+    assert mgr._bridge.calls.count("loadBanner") == 1  # no second load
+
+
+def test_banner_load_failed_after_hide_keeps_banner_hidden(monkeypatch):
+    import game.ads.adsandroidinitmixin as init_mx
+    clock = _FakeClock()
+    monkeypatch.setattr(init_mx, "Clock", clock)
+    mgr = _android_manager(monkeypatch)
+    mgr._initialized = True
+    mgr.show_banner()
+    mgr.hide_banner()
+    mgr._bridge.calls.clear()
+    mgr._on_ad_event("banner", "load_failed:3")
+    assert clock.events == []  # no retry for an unwanted banner
+    assert mgr._bridge.calls == [("setBannerVisible", False)]
 
 
 # ---------- Rewarded: the audit invariant ----------

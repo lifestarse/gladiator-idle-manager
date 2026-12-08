@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """AdManager core — public API, desktop stub, android gating.
 
 Android specifics live in _AdsAndroidMixin (consent/init chain + shim
@@ -30,6 +30,7 @@ class AdManager(_AdsAndroidMixin):
         self._rewarded_callback = None
         self._banner_wanted = False
         self._retry_delays = {}   # ad kind -> next backoff delay (seconds)
+        self._retry_events = {}   # ad kind -> scheduled reload ClockEvent
 
     def init(self):
         """Initialize ads. Call once at app start."""
@@ -84,7 +85,8 @@ class AdManager(_AdsAndroidMixin):
     # --- Rewarded Video ---
 
     def load_rewarded(self):
-        """Explicit rewarded preload; the android init chain auto-preloads."""
+        """Rewarded preload — call before the screen that offers one. The
+        init chain does not preload rewarded (no caller shows it yet)."""
         if self._initialized and self._bridge is not None:
             self._load_rewarded_android()
 

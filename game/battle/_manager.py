@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """BattleManager core — orchestrates turns and mixin phases."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
