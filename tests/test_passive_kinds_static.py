@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Static passive-kind catalogue: registration, effect_type wiring, bounds.
 
 Covers the twelve STATIC PassiveKind declarations in
@@ -140,6 +140,14 @@ def test_catalog_effect_types_are_exactly_the_consumed_set():
     before trusting either against the live registry."""
     catalog_effect_types = {spec["effect_type"] for spec in CATALOG.values()}
     assert catalog_effect_types == CONSUMED_EFFECT_TYPES
+
+
+def test_consumed_effect_types_are_registered_perk_effects():
+    """Every type the catalogue feeds must be a declared perk effect type
+    (game/models/_perk_effects.py) — that registry is what
+    tests/test_perk_effect_registry.py holds to a live handler."""
+    from game.models import PERK_EFFECTS
+    assert CONSUMED_EFFECT_TYPES <= set(PERK_EFFECTS)
 
 
 def test_every_catalog_kind_is_registered():
