@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """
 Story campaign — narrative chapters with tutorial integrated.
 
@@ -53,7 +53,9 @@ TUTORIAL_STEPS = [
     },
     {
         "id": "discover_hunts",
-        "trigger": "wins >= 10",
+        # Tied to the expeditions gate, not to a win count: a win-based
+        # trigger fired ~level 2 and sent the player to a locked tab.
+        "trigger": "unlocked expeditions",
         "title": "Beyond the Walls",
         "lines": [
             "Rumors spread of treasure in the tunnels below.",
@@ -68,7 +70,7 @@ TUTORIAL_STEPS = [
         "lines": [
             "Silence falls. The crowd doesn't cheer for death.",
             "In the Pit, death is PERMANENT. Fighters don't come back.",
-            "Injuries increase death risk. Use Surgeon's Kits wisely.",
+            "Injuries increase death risk. Heal them in the SQUAD tab.",
         ],
     },
     {
@@ -100,6 +102,8 @@ def get_pending_tutorial(engine):
         if trigger.startswith("deaths") and engine.total_deaths >= int(trigger.split()[-1]):
             return step
         if trigger.startswith("tier") and engine.arena_tier >= int(trigger.split()[-1]):
+            return step
+        if trigger.startswith("unlocked") and engine.is_unlocked(trigger.split()[-1]):
             return step
     return None
 

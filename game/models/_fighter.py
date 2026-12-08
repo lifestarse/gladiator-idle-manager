@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """models._fighter — Fighter class + stats/equip/perks/serialize mixins."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -87,18 +87,29 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         if self.hp > self.max_hp:
             self.hp = self.max_hp
 
+    def recover_stamina_fatigue(self):
+        """One rest step: priority fatigue → stamina. True if anything changed.
+
+        Shared by the skipped-battle recovery and the engine's out-of-battle
+        idle rest, so both use the same amounts and order.
+        """
+        from game.constants import (STAMINA_MAX,
+                                    STAMINA_RECOVERY_PER_REST,
+                                    FATIGUE_RECOVERY_PER_REST)
+        if self.fatigue > 0:
+            self.fatigue = max(0, self.fatigue - FATIGUE_RECOVERY_PER_REST)
+            return True
+        if self.stamina < STAMINA_MAX:
+            self.stamina = min(STAMINA_MAX, self.stamina + STAMINA_RECOVERY_PER_REST)
+            return True
+        return False
+
     def apply_battle_skipped(self):
         """Recover from a skipped battle: priority fatigue → stamina.
         Also progresses injury auto-heal counters and removes healed injuries.
         """
-        from game.constants import (STAMINA_MAX,
-                                    STAMINA_RECOVERY_PER_REST,
-                                    FATIGUE_RECOVERY_PER_REST,
-                                    SEVERITY_HEAL_THRESHOLD)
-        if self.fatigue > 0:
-            self.fatigue = max(0, self.fatigue - FATIGUE_RECOVERY_PER_REST)
-        elif self.stamina < STAMINA_MAX:
-            self.stamina = min(STAMINA_MAX, self.stamina + STAMINA_RECOVERY_PER_REST)
+        from game.constants import SEVERITY_HEAL_THRESHOLD
+        self.recover_stamina_fatigue()
         # Progress injury heal counters.
         remaining = []
         for inj in self.injuries:

@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """Internal shared imports for game.engine submodules."""
 import json
 import logging
@@ -31,6 +31,7 @@ from game.constants import (
     PLAYER_MAX_LEVEL, PLAYER_XP_BASE, PLAYER_XP_EXPO,
     PLAYER_XP_PER_ARENA_WIN, PLAYER_XP_PER_TIER, PLAYER_XP_PER_BOSS_KILL,
     PLAYER_XP_PER_EXPEDITION, PLAYER_XP_PER_ACHIEVEMENT, FEATURE_UNLOCKS,
+    IDLE_REST_INTERVAL_SEC,
 )
 from game.story import TUTORIAL_STEPS, STORY_CHAPTERS, get_pending_tutorial
 from game.data_loader import data_loader

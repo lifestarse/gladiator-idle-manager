@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _CoreLifecycleMixin — roguelike reset, idle tick, dirty flags."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -79,12 +79,35 @@ class _CoreLifecycleMixin:
             if self._ach_dirty:
                 self._ach_dirty = False
                 self.check_achievements()
-            # Squad scripts on_tick trigger (per-program interval gates inside).
-            try:
-                self.scripts.on_tick(self, dt)
-            except Exception as e:
-                _log.exception("[ENGINE] scripts.on_tick failed: %s", e)
+            self._idle_rest(dt)
+            # Squad scripts on_tick trigger (per-program interval gates
+            # inside). Level-gated like the battle-end trigger.
+            if self.is_unlocked("scripts"):
+                try:
+                    self.scripts.on_tick(self, dt)
+                except Exception as e:
+                    _log.exception("[ENGINE] scripts.on_tick failed: %s", e)
             return exp_results
+
+    def _idle_rest(self, dt):
+        """Out-of-battle recovery: one rest step per IDLE_REST_INTERVAL_SEC
+        with no arena battle running or ending (_emit_battle_end resets the
+        timer). Skipped-battle recovery alone cannot revive a squad that is
+        exhausted as a whole: no one can fight, so no battle ever ends.
+        """
+        if self.battle_mgr.is_active:
+            self._idle_rest_elapsed = 0.0
+            return
+        self._idle_rest_elapsed += dt
+        if self._idle_rest_elapsed < IDLE_REST_INTERVAL_SEC:
+            return
+        self._idle_rest_elapsed = 0.0
+        rested = False
+        for f in self.fighters:
+            if f.alive and f.recover_stamina_fatigue():
+                rested = True
+        if rested:
+            self._mark_dirty()
 
     _save_async_lock = None           # threading.Lock; lazy-init
 

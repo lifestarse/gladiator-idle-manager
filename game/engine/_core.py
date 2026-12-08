@@ -1,4 +1,4 @@
-# Build: 18
+# Build: 19
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -148,6 +148,10 @@ class GameEngine(
 
         # Battle-end subscribers: callables(result, participants, skipped)
         self._battle_end_subscribers: list = []
+
+        # Seconds since an arena battle last ran or ended — drives the
+        # out-of-battle rest in idle_tick (_idle_rest). Transient.
+        self._idle_rest_elapsed = 0.0
 
         # Battle manager
         self.battle_mgr = BattleManager(self)

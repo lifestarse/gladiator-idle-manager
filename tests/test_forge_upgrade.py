@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Forge upgrade + enchant tests.
 
 Covers the previously-untested paths:
@@ -10,7 +10,17 @@ Covers the previously-untested paths:
 import pytest
 
 from game.engine import GameEngine
+from game.constants import PLAYER_MAX_LEVEL
 import game.models as _m
+
+
+@pytest.fixture
+def engine(engine):
+    """Upgrade/enchant are level-gated (FEATURE_UNLOCKS); the gate itself is
+    covered in test_feature_gates_runtime.py. Here the mechanics run on an
+    account where both are open."""
+    engine.player_level = PLAYER_MAX_LEVEL
+    return engine
 
 
 def _find_weapon_template():

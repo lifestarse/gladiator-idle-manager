@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _ProgressionMixin — extracted from monolithic engine.py.
 
 Also home to the player account level: XP, level-ups and the feature-unlock
@@ -78,6 +78,16 @@ class _ProgressionMixin:
         require touching it.
         """
         return self.player_level >= FEATURE_UNLOCKS.get(feature, 0)
+
+    def feature_lock_result(self, feature):
+        """Failed Result explaining the level gate, or None if `feature` is
+        open. Engine actions behind a FEATURE_UNLOCKS gate return this, so
+        every caller (forge UI, scripts) gets the same refusal.
+        """
+        if self.is_unlocked(feature):
+            return None
+        return Result(False, t("feature_locked",
+                               n=self.unlock_level_for(feature)), "locked")
 
     def unlock_level_for(self, feature):
         """Level at which `feature` unlocks (0 = never gated)."""

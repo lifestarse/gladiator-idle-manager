@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """GameEngine _CoreEventsMixin — battle-end subscriptions, event log, leaderboards."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -26,6 +26,12 @@ class _CoreEventsMixin:
                 _log.warning("[engine] first-purchase subscriber failed: %s", exc)
 
     def _on_battle_end_scripts(self, result, participants, skipped):
+        # Squad scripts are a level-gated feature (FEATURE_UNLOCKS). The
+        # seeded example programs ship enabled, so without this gate they
+        # silently bench/activate a low-level player's squad behind a tab
+        # the player cannot even open.
+        if not self.is_unlocked("scripts"):
+            return
         # Re-entrancy guard: a script reacting to on_battle_end can call
         # start_arena_battle, which (via builtins._start_arena_battle's
         # battle_skip) resolves the new battle synchronously and fires
@@ -66,6 +72,8 @@ class _CoreEventsMixin:
         participants = list(result.player_fighters)
         participant_ids = {id(f) for f in participants}
         skipped = [f for f in self.fighters if id(f) not in participant_ids]
+        # A battle just happened: the out-of-battle rest timer starts over.
+        self._idle_rest_elapsed = 0.0
         for cb in self._battle_end_subscribers:
             cb(result, participants, skipped)
 
