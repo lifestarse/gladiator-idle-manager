@@ -1,4 +1,4 @@
-# Build: 11
+# Build: 12
 """GameEngine _PersistenceWriteMixin — save-to-disk + async save worker."""
 import shutil
 
@@ -116,7 +116,8 @@ class _PersistenceWriteMixin:
         worker = self._save_async_worker
         if worker is None:
             worker = self._save_async_worker = LatestOnlyWorker(
-                self._save_async_write, name="ENGINE save_async")
+                self._save_async_write, name="ENGINE save_async",
+                failure_result=False)
         worker.submit(data, on_done)
         return data
 
@@ -125,9 +126,12 @@ class _PersistenceWriteMixin:
         try:
             self._write_save_to_disk(data)
             return True
-        except (OSError, TypeError, ValueError) as e:
-            # Same failure set save() surfaces: I/O errors and a snapshot
-            # json.dump can't serialize.
+        except (OSError, TypeError, ValueError, RuntimeError) as e:
+            # Same failure set save() surfaces (I/O errors and a snapshot
+            # json.dump can't serialize), plus RuntimeError: the snapshot
+            # shares live dicts with the game state, and json.dump on this
+            # worker thread can race a main-thread mutation ("dictionary
+            # changed size during iteration").
             _log.warning("[ENGINE] save_async failed: %s", e)
             self._notify_save_issue("save_failed_toast")
             return False

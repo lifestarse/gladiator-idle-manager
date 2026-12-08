@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Single-thread "latest snapshot wins" background worker.
 
 Shared by the local async save (GameEngine.save_async) and the cloud upload
@@ -15,8 +15,10 @@ Guarantees:
     replaced it);
   * the thread exits when idle and is re-spawned by the next submit().
 
-The job must not raise: it reports failure through its return value.
-Callbacks run on the worker thread.
+The job reports failure through its return value. If it raises anyway
+(an exception type it did not anticipate), the worker logs it and hands
+`failure_result` to the callbacks instead, so the guarantees above still
+hold. Callbacks run on the worker thread.
 """
 import logging
 import threading
@@ -25,9 +27,10 @@ _log = logging.getLogger(__name__)
 
 
 class LatestOnlyWorker:
-    def __init__(self, job, name):
+    def __init__(self, job, name, failure_result=None):
         self._job = job
         self._name = name
+        self._failure_result = failure_result
         self._lock = threading.Lock()
         self._pending = None   # (payload, [callbacks]) | None
         self._thread = None
@@ -53,7 +56,14 @@ class LatestOnlyWorker:
                     self._thread = None
                     return
             payload, callbacks = pending
-            result = self._job(payload)
+            try:
+                result = self._job(payload)
+            except Exception:
+                # Thread boundary: an escaped exception would kill the
+                # worker, skip every callback and strand a snapshot queued
+                # meanwhile in _pending until the next submit().
+                _log.exception("[%s] job failed", self._name)
+                result = self._failure_result
             for cb in callbacks:
                 try:
                     cb(result)

@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """
 Google Drive cloud save — works on Android via Google Sign-In + REST API.
 
@@ -47,11 +47,18 @@ HTTP_UNAUTHORIZED = 401
 NO_CLOUD_SAVE = "No cloud save found"
 NOTHING_TO_UPLOAD = "Nothing to upload"
 INVALID_CLOUD_SAVE = "Invalid cloud save"
+UPLOAD_FAILED = "Upload failed"
 
 # Keys every real save snapshot carries (persistencesnapshotmixin). An
 # empty {} — what engine.save() returns while saving is blocked after a
 # failed load — must never reach the cloud or be applied from it.
 REQUIRED_SAVE_KEYS = ("schema_version", "saved_at")
+
+# Keys present in every save format ever uploaded to the cloud (since the
+# first cloud-save build). Cloud files written by older releases lack
+# REQUIRED_SAVE_KEYS — the engine migrates them as schema version 0 — so
+# a download is only checked against these.
+LEGACY_SAVE_KEYS = ("gold", "fighters")
 
 
 class CloudAuthExpired(Exception):
@@ -64,9 +71,19 @@ class CloudAuthExpired(Exception):
 CLOUD_IO_ERRORS = (OSError, HTTPException, ValueError, KeyError, CloudAuthExpired)
 
 
+def _has_keys(data, keys) -> bool:
+    return isinstance(data, dict) and all(k in data for k in keys)
+
+
 def is_valid_save_payload(data) -> bool:
-    """True if `data` looks like a real save snapshot, not an empty stub."""
-    return isinstance(data, dict) and all(k in data for k in REQUIRED_SAVE_KEYS)
+    """True if `data` is a current save snapshot (upload check), not an
+    empty stub."""
+    return _has_keys(data, REQUIRED_SAVE_KEYS)
+
+
+def is_valid_cloud_save(data) -> bool:
+    """True if a downloaded cloud file is a save of any schema version."""
+    return _has_keys(data, LEGACY_SAVE_KEYS)
 
 
 def _mask_email(email):

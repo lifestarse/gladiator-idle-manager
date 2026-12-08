@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """CloudSaveManager core."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log
@@ -48,7 +48,8 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
         self.autosync_uploads = False
         # One upload at a time, newest snapshot wins (see upload_save).
         self._upload_worker = LatestOnlyWorker(
-            self._upload_blocking, name="CloudSave upload")
+            self._upload_blocking, name="CloudSave upload",
+            failure_result=(False, UPLOAD_FAILED))
 
     def init(self):
         """Load Google classes and try silent sign-in (all on main thread).

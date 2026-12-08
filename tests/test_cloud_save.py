@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """CloudSaveManager logic with Drive HTTP and Google Play Services faked.
 
 Covers the monetization-cloud audit fixes: no empty-snapshot uploads, a
@@ -72,6 +72,25 @@ def test_download_rejects_non_save_payload(mgr, monkeypatch):
     mgr.download_save(lambda ok, r: results.append((ok, r)))
     assert _wait(lambda: results)
     assert results == [(False, INVALID_CLOUD_SAVE)]
+
+
+def test_download_accepts_legacy_save_without_schema_keys(mgr, monkeypatch):
+    # Cloud saves uploaded by old releases have neither schema_version nor
+    # saved_at; the engine migrates them as version 0.
+    mgr._file_id = "f1"
+    legacy = b'{"gold": 5, "fighters": []}'
+    monkeypatch.setattr(mgr, "_send", lambda *a, **k: legacy)
+    results = []
+    mgr.download_save(lambda ok, r: results.append((ok, r)))
+    assert _wait(lambda: results)
+    assert results == [(True, {"gold": 5, "fighters": []})]
+
+
+def test_legacy_cloud_save_applies(engine):
+    # What _adopt_cloud does with a downloaded pre-schema save.
+    engine.load(data={"gold": 777, "fighters": []})
+    assert not getattr(engine, "_load_failed", False)
+    assert engine.gold == 777
 
 
 # ---------- #2: lookup failure != "no cloud save" ----------
@@ -296,3 +315,30 @@ def test_latest_only_worker_coalesces_and_fires_every_callback():
     assert _wait(lambda: len(got) == 3)
     assert ran == [1, 3]
     assert got == [1, 3, 3]
+
+
+def test_latest_only_worker_survives_raising_job():
+    from game.common.coalescing import LatestOnlyWorker
+    calls = []
+
+    def job(payload):
+        if payload == "bad":
+            raise RuntimeError("dictionary changed size during iteration")
+        return payload
+
+    worker = LatestOnlyWorker(job, name="test", failure_result="FAILED")
+    worker.submit("bad", calls.append)
+    assert _wait(lambda: calls == ["FAILED"])
+    worker.submit("good", calls.append)
+    assert _wait(lambda: calls == ["FAILED", "good"])
+
+
+def test_upload_unserializable_snapshot_reports_failure(mgr, monkeypatch):
+    sent = []
+    monkeypatch.setattr(mgr, "_send", lambda *a, **k: sent.append(a))
+    results = []
+    bad = dict(SNAPSHOT, junk=object())
+    mgr.upload_save(bad, lambda ok, msg: results.append((ok, msg)))
+    assert _wait(lambda: results)
+    assert results[0][0] is False
+    assert sent == []

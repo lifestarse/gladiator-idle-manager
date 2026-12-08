@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """CloudSaveManager _CloudIOMixin — Drive appDataFolder upload/download."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _ssl_ctx
@@ -104,6 +104,12 @@ class _CloudIOMixin:
             return False, "Not connected"
         try:
             content = json.dumps(save_data).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            # A value json can't serialize (or a circular reference).
+            _log.warning("[CloudSave] Upload refused: unserializable save: %s", exc)
+            Clock.schedule_once(lambda dt: self._set_status(UPLOAD_FAILED), 0)
+            return False, str(exc)
+        try:
             file_id = self._find_save_file()
             if file_id:
                 self._request(
@@ -115,7 +121,7 @@ class _CloudIOMixin:
                 self._create_save_file(content)
         except CLOUD_IO_ERRORS as exc:
             _log.info("[CloudSave] Upload error: %s", exc)
-            Clock.schedule_once(lambda dt: self._set_status("Upload failed"), 0)
+            Clock.schedule_once(lambda dt: self._set_status(UPLOAD_FAILED), 0)
             return False, str(exc)
         ts = time.strftime("%H:%M:%S")
         Clock.schedule_once(lambda dt: self._set_status(f"Saved {ts}"), 0)
@@ -172,7 +178,7 @@ class _CloudIOMixin:
                 return
             if not file_id:
                 result = (False, NO_CLOUD_SAVE)
-            elif not is_valid_save_payload(data):
+            elif not is_valid_cloud_save(data):
                 _log.warning("[CloudSave] Cloud file is not a save snapshot")
                 Clock.schedule_once(
                     lambda dt: self._set_status("Download failed"), 0
