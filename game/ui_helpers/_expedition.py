@@ -1,9 +1,9 @@
-# Build: 5
+# Build: 7
 """ui_helpers._expedition — expedition cards + status rendering."""
 from game.widgets import MinimalBar
 
 from ._imports import *  # noqa: F401,F403
-from ._layouts import _batch_fill_grid
+from ._layouts import _batch_fill_grid, _needs_rebuild
 
 
 # ============================================================
@@ -25,6 +25,15 @@ _EXP_DANGER_BG   = (0.22, 0.05, 0.05, 1)
 _EXP_CARD_H = (_EXP_ROW_TITLE + _EXP_ROW_DESC + _EXP_ROW_STATS
                + _EXP_ROW_REWARD + _EXP_ROW_ACTION
                + _EXP_SPACING * 4 + _EXP_PADDING_V * 2)
+
+# Send-fighter popup: one button row per eligible fighter plus the title
+# and padding. The popup grows with the list only up to a share of the
+# window; past that the ScrollView inside scrolls instead of the popup
+# spilling off-screen.
+_SEND_POPUP_CHROME = dp(80)
+_SEND_POPUP_ROW = dp(54)
+_SEND_POPUP_BTN_H = dp(44)
+_SEND_POPUP_MAX_WINDOW_FRAC = 0.85
 
 
 def _exp_label(text, font_size, color, bold=False, halign="left",
@@ -151,6 +160,7 @@ def build_expedition_status_card(status):
 
 def _show_send_fighter_popup(eligible, expedition_id, expedition_screen):
     """Popup to select which fighter to send on expedition."""
+    from kivy.core.window import Window
     from kivy.uix.scrollview import ScrollView
 
     scroll = ScrollView(size_hint=(1, 1), do_scroll_x=False)
@@ -164,7 +174,8 @@ def _show_send_fighter_popup(eligible, expedition_id, expedition_screen):
         title_size=sp(11),
         content=scroll,
         size_hint=(0.85, None),
-        height=dp(80 + len(eligible) * 54),
+        height=min(_SEND_POPUP_CHROME + len(eligible) * _SEND_POPUP_ROW,
+                   Window.height * _SEND_POPUP_MAX_WINDOW_FRAC),
         background_color=list(BG_CARD)[:3] + [1],
         separator_color=list(ACCENT_PURPLE)[:3] + [1],
         auto_dismiss=True,
@@ -175,7 +186,7 @@ def _show_send_fighter_popup(eligible, expedition_id, expedition_screen):
             text=f"{f_data['name']}  LV{f_data['level']}",
             font_size=11,
             btn_color=ACCENT_PURPLE,
-            size_hint_y=None, height=dp(44),
+            size_hint_y=None, height=_SEND_POPUP_BTN_H,
         )
         def _send(inst, fi=f_data["index"], eid=expedition_id):
             popup.dismiss()
@@ -196,21 +207,25 @@ def refresh_expedition_grid(expedition_screen):
     if tab == "missions":
         # Build cache key from status data (remaining times change every tick)
         status_key = tuple((s["fighter_name"], s["remaining_text"]) for s in expedition_screen.status_data)
-        if status_key == getattr(grid, '_exp_status_key', None) and grid.children:
+        key_attr = '_exp_status_key'
+        if not _needs_rebuild(grid, key_attr, status_key, require_children=True):
             return
-        grid._exp_status_key = status_key
         cards = [build_expedition_status_card(s)
                  for s in expedition_screen.status_data]
     else:
         # Available expeditions — only rebuild if data changed
         exp_key = tuple(e["id"] for e in expedition_screen.expeditions_data)
-        fighters_key = tuple((f["index"], f["level"]) for f in expedition_screen.fighters_for_send)
+        # name is part of the key: send-popup buttons capture the fighter
+        # list (name + index), so a roster change with the same (index, level)
+        # pairs must still rebuild the cards.
+        fighters_key = tuple((f["index"], f["level"], f["name"])
+                             for f in expedition_screen.fighters_for_send)
         full_key = (exp_key, fighters_key)
-        if full_key == getattr(grid, '_exp_hunts_key', None) and grid.children:
+        key_attr = '_exp_hunts_key'
+        if not _needs_rebuild(grid, key_attr, full_key, require_children=True):
             return
-        grid._exp_hunts_key = full_key
         cards = [
             build_expedition_card(exp, expedition_screen.fighters_for_send, expedition_screen)
             for exp in expedition_screen.expeditions_data
         ]
-    _batch_fill_grid(grid, cards)
+    _batch_fill_grid(grid, cards, keep_key=key_attr)

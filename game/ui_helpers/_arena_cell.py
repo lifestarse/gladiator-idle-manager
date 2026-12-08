@@ -1,8 +1,9 @@
-# Build: 6
+# Build: 7
 """ui_helpers._arena_cell — ArenaUnitCardView for fighters + enemies."""
 from game.widgets import PixelBadge
 
 from ._imports import *  # noqa: F401,F403
+from ._combat_animations import set_hp_bar_bg
 from ._layouts import _bind_long_tap
 from ._widgets import _CLASS_COLORS
 
@@ -128,8 +129,11 @@ class ArenaUnitCardView(RecycleDataViewBehavior, CardWidget):
     def refresh_view_attrs(self, rv, index, data):
         """Bind this pooled widget to a new unit row."""
         role = data.get('role', 'fighter')
-        same_unit = (self._unit_name == data.get('name', '')
-                     and self._role == role)
+        # Names repeat (several enemies spawn from the same template), so
+        # the row index is what tells one unit from another.
+        same_unit = (self._role == role
+                     and self._unit_index == data.get('index', 0)
+                     and self._unit_name == data.get('name', ''))
         self._role = role
         self._unit_index = data.get('index', 0)
         self._unit_name = data.get('name', '')
@@ -199,7 +203,7 @@ class ArenaUnitCardView(RecycleDataViewBehavior, CardWidget):
                     else HP_MID if not is_low else HP_ENEMY)
             bg = HP_PLAYER_BG
         self._bar.bar_color = list(fill)
-        self._bar.bg_color = list(bg)
+        set_hp_bar_bg(self._bar, bg, keep_flash=same_unit)
         if same_unit:
             self._bar.value = hp_pct  # animate delta on the same unit
         else:

@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """The language picker, shared by first launch and the More screen.
 
 Only English ships in the APK; every other language is a downloadable pack
@@ -34,6 +34,13 @@ from game.widgets import MinimalButton
 
 ROW_HEIGHT = dp(52)
 BAR_HEIGHT = dp(3)
+# Indeterminate sweep: a quarter-width block bouncing across the track at
+# PULSE_SPEED track-lengths per second.
+PULSE_WIDTH_FRAC = 0.25
+PULSE_SPEED = 0.6
+PULSE_FPS = 30
+# _pulse runs over [0, PULSE_PERIOD): out and back is two track lengths.
+PULSE_PERIOD = 2.0
 
 
 class _ProgressBar(BoxLayout):
@@ -59,8 +66,10 @@ class _ProgressBar(BoxLayout):
     def _redraw(self, *_args):
         self._track.pos, self._track.size = self.pos, self.size
         if self._fraction is None:
-            width = self.width * 0.25
-            travel = (self.width - width) * self._pulse
+            width = self.width * PULSE_WIDTH_FRAC
+            # Fold the phase back on itself: 0→1 sweeps right, 1→2 left.
+            phase = 1 - abs(1 - self._pulse)
+            travel = (self.width - width) * phase
             self._fill.pos = (self.x + travel, self.y)
             self._fill.size = (width, self.height)
         else:
@@ -70,14 +79,15 @@ class _ProgressBar(BoxLayout):
     def set_fraction(self, fraction):
         self._fraction = fraction
         if fraction is None and self._pulse_event is None:
-            self._pulse_event = Clock.schedule_interval(self._advance_pulse, 1 / 30)
+            self._pulse_event = Clock.schedule_interval(self._advance_pulse,
+                                                       1 / PULSE_FPS)
         elif fraction is not None:
             self.stop()
         self._redraw()
 
     def _advance_pulse(self, dt):
         # Ping-pong so the sweep never jumps back to the left edge.
-        self._pulse = (self._pulse + dt * 0.6) % 2
+        self._pulse = (self._pulse + dt * PULSE_SPEED) % PULSE_PERIOD
         self._redraw()
 
     def stop(self):
@@ -261,13 +271,35 @@ def open_language_picker(on_chosen, title=None, mandatory=False,
 
     statuses = remote_content.pack_statuses()
     rows = {}
+    # One decision per popup. ``wanted`` is the language whose download the
+    # player is waiting on — the latest one tapped, so a slow pack that lands
+    # after the player moved on can no longer switch the game to it. ``done``
+    # flips once a language was handed to on_chosen or the popup was closed;
+    # downloads finishing after that only update their row.
+    choice = {"wanted": None, "done": False}
+
+    def choose(code):
+        if choice["done"]:
+            return
+        choice["done"] = True
+        popup.dismiss()
+        on_chosen(code)
+
+    def _closed(*_args):
+        choice["done"] = True
+        # Returning a truthy value from on_dismiss would veto the dismiss.
+        return None
+
+    popup.bind(on_dismiss=_closed)
 
     def pick(row):
-        status = statuses.get(row.code)
-        if status in ("bundled", "installed"):
-            popup.dismiss()
-            on_chosen(row.code)
+        if choice["done"]:
             return
+        status = statuses.get(row.code)
+        if status in (remote_content.BUNDLED, remote_content.INSTALLED):
+            choose(row.code)
+            return
+        choice["wanted"] = row.code
         _start_download(row)
 
     def _start_download(row):
@@ -279,17 +311,24 @@ def open_language_picker(on_chosen, title=None, mandatory=False,
 
         def worker():
             ok = remote_content.download_pack(row.code, on_progress=progress)
+            # A failed update leaves the installed revision usable (an update
+            # is only offered for an installed pack), so offline the player
+            # still gets the language they tapped. Checked on disk, off the
+            # main thread: a failed write may have removed the old copy.
+            usable = ok or remote_content.packs.is_installed(row.code)
 
             def finish(_dt):
                 row.set_busy(False)
-                if not ok:
-                    # The row already shows why (offline / failed); leave the
-                    # popup open so the player can retry or pick English.
+                if ok:
+                    statuses[row.code] = remote_content.INSTALLED
+                    row.caption.text = _status_text(remote_content.INSTALLED)
+                if not usable or choice["wanted"] != row.code:
+                    # Not usable: the row already shows why (offline /
+                    # failed); leave the popup open so the player can retry
+                    # or pick English. Or the player has tapped another
+                    # language since — that choice stands.
                     return
-                statuses[row.code] = "installed"
-                row.caption.text = _status_text("installed")
-                popup.dismiss()
-                on_chosen(row.code)
+                choose(row.code)
 
             Clock.schedule_once(finish, 0)
 

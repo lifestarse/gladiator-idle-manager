@@ -1,9 +1,10 @@
-# Build: 5
+# Build: 6
 import logging
 
 from kivy.app import App
 from kivy.clock import Clock
-from game.ui_helpers import _invalidate_grid_cache
+from game.ui_helpers import (_invalidate_grid_cache, _pause_height_sync,
+                             _resume_height_sync)
 
 _log = logging.getLogger(__name__)
 
@@ -14,7 +15,7 @@ _DEFAULT_SOUND_VOLUME = 1.0
 def _safe_clear(grid):
     """Unbind minimum_height before clearing, schedule rebind on next frame."""
     _invalidate_grid_cache(grid)
-    grid.unbind(minimum_height=grid.setter('height'))
+    _pause_height_sync(grid)
     grid.clear_widgets()
     grid.height = 0
     Clock.schedule_once(lambda dt: _safe_rebind(grid), 0)
@@ -22,8 +23,7 @@ def _safe_clear(grid):
 
 def _safe_rebind(grid):
     """Rebind minimum_height after all widgets are added."""
-    grid.height = grid.minimum_height
-    grid.bind(minimum_height=grid.setter('height'))
+    _resume_height_sync(grid)
 
 
 # --- Sword hit sound ---

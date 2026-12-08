@@ -1,4 +1,4 @@
-# Build: 43
+# Build: 44
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.popup import Popup
@@ -27,6 +27,7 @@ from game.ui_helpers import (
     build_item_info_card, build_tab_row,
     bind_text_wrap,
     show_item_stats_popup,
+    enchant_display_name, enchant_description,
 )
 from game.screens.shared import _safe_clear, _safe_rebind
 
