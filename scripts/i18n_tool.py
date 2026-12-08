@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """Extract translation source batches and merge translated fragments back.
 
 Workflow agents never edit data/languages/*.json directly — parallel writers
@@ -30,6 +30,14 @@ artifact, not the agent's report: dirty fragments are quarantined, every
 outcome lands in scratch/i18n_ledger.jsonl, and a batch quarantined three
 times stops being retried and demands a human look.
 
+Merge places every key by its own identity, not by the batch layout of the
+moment: batches are recomputed from the current data on every run, so a key
+that shifted into a neighbouring batch (content added mid-wave, a screen's
+strings regrouped) would otherwise be read from the wrong fragment and lost.
+A data fragment only has to name its batch family (`enemies_3` -> enemies);
+when two fragments carry the same key, the newer file wins. Keys that match
+no current content are reported and fail the merge (exit 1).
+
 Usage:
     python scripts/i18n_tool.py extract           # -> scratch/i18n_src/*.json
     python scripts/i18n_tool.py merge <lang>      # fragments -> data_<lang>.json
@@ -41,6 +49,7 @@ Usage:
     python scripts/i18n_tool.py qa-sample <lang> [size]  # blind sample for i18n-qa
     python scripts/i18n_tool.py qa-report <lang>  # verdicts -> gate calibration
 """
+import argparse
 import importlib
 import json
 import os
@@ -218,33 +227,80 @@ def _section_rows(section, fields):
     }
 
 
-def _batches():
-    """Yield (batch_name, section_or_None, {key: {field: english}}).
+def _families():
+    """{family: (section_or_None, {key: {field: english}})} — batches unchunked.
 
-    section is None for batches that span sections; their keys carry a
-    "<section>:<id>" prefix so merge() can still place every entry.
+    section is None for families that span sections; their keys carry a
+    "<section>:<id>" prefix so merge() can still place every entry. A family
+    is stable while content changes; only its chunk boundaries move.
     """
+    families = {}
     for section, (_fname, _key, fields) in SECTIONS.items():
-        rows = _section_rows(section, fields)
-        ids = sorted(rows)
-        parts = CHUNKS.get(section, 1)
-        size = (len(ids) + parts - 1) // parts
-        for index in range(parts):
-            slice_ids = ids[index * size:(index + 1) * size]
-            if not slice_ids:
-                continue
-            name = section if parts == 1 else f"{section}_{index + 1}"
-            yield name, section, {i: rows[i] for i in slice_ids}
-
+        families[section] = (section, _section_rows(section, fields))
     for batch, sections in NAME_BATCHES.items():
         if len(sections) == 1:
-            yield batch, sections[0], _section_rows(sections[0], ("name",))
+            families[batch] = (sections[0], _section_rows(sections[0], ("name",)))
             continue
         rows = {}
         for section in sections:
             for entry_id, fields in _section_rows(section, ("name",)).items():
                 rows[f"{section}:{entry_id}"] = fields
-        yield batch, None, rows
+        families[batch] = (None, rows)
+    return families
+
+
+def _batches():
+    """Yield (batch_name, section_or_None, {key: {field: english}})."""
+    for family, (section, rows) in _families().items():
+        ids = sorted(rows)
+        parts = CHUNKS.get(family, 1)
+        size = (len(ids) + parts - 1) // parts
+        for index in range(parts):
+            slice_ids = ids[index * size:(index + 1) * size]
+            if not slice_ids:
+                continue
+            name = family if parts == 1 else f"{family}_{index + 1}"
+            yield name, section, {i: rows[i] for i in slice_ids}
+
+
+_CHUNK_SUFFIX = re.compile(r"^(?P<family>.+)_\d+$")
+
+
+def _family_of(batch_name, families):
+    """The family a fragment's batch name belongs to, whatever its chunking."""
+    if batch_name in families:
+        return batch_name
+    match = _CHUNK_SUFFIX.match(batch_name)
+    if match and match.group("family") in families:
+        return match.group("family")
+    return None
+
+
+def _fragments(prefix):
+    """[(batch_name, path)] of every fragment named <prefix><batch>.json,
+    oldest first — so where two fragments carry the same key, the newer
+    translation is applied last and wins."""
+    if not os.path.isdir(OUT_DIR):
+        return []
+    found = []
+    for fname in os.listdir(OUT_DIR):
+        stem, ext = os.path.splitext(fname)
+        if ext == ".json" and stem.startswith(prefix):
+            path = os.path.join(OUT_DIR, fname)
+            found.append((os.path.getmtime(path), fname, stem[len(prefix):], path))
+    return [(batch, path) for _mtime, _fname, batch, path in sorted(found)]
+
+
+def _report_strays(strays, what):
+    """Print fragment content no current key matches; True when there was any."""
+    for line in strays[:5]:
+        print(f"    STRAY {line}")
+    if len(strays) > 5:
+        print(f"    ... and {len(strays) - 5} more")
+    if strays:
+        print(f"{len(strays)} fragment entries match no {what} — content "
+              f"removed or renamed since extract; nothing from them merged")
+    return bool(strays)
 
 
 def extract():
@@ -256,41 +312,55 @@ def extract():
 def merge(lang):
     target = os.path.join(LANG_DIR, f"data_{lang}.json")
     data = _load(target)
-    applied = missing = quarantined = 0
-    for name, section, rows in _batches():
-        fragment_path = os.path.join(OUT_DIR, f"{lang}__{name}.json")
-        if not os.path.exists(fragment_path):
-            missing += len(rows)
+    families = _families()
+    done = set()
+    applied = quarantined = 0
+    strays = []
+    for batch, fragment_path in _fragments(f"{lang}__"):
+        fname = os.path.basename(fragment_path)
+        family = _family_of(batch, families)
+        if family is None:
+            strays.append(f"{fname}: no batch family {batch!r}")
             continue
         fragment = _load(fragment_path)
         hits = _fragment_scaffolding(fragment)
         if hits:
             _quarantine(fragment_path, hits)
             quarantined += 1
-            missing += len(rows)
             continue
-        for key, fields in rows.items():
-            entry_section, entry_id = (section, key) if section else key.split(":", 1)
-            translated = fragment.get(key)
-            if translated is None:
-                missing += 1
+        section, rows = families[family]
+        for key, translated in fragment.items():
+            fields = rows.get(key)
+            if fields is None:
+                strays.append(f"{fname}: {key}")
                 continue
+            if not fields:
+                continue
+            entry_section, entry_id = (section, key) if section else key.split(":", 1)
             if isinstance(translated, str):
                 translated = {next(iter(fields)): translated}
+            if not isinstance(translated, dict):
+                continue
             entry = data.setdefault(entry_section, {}).setdefault(entry_id, {})
             for field in fields:
-                if isinstance(translated.get(field), str) and translated[field].strip():
-                    entry[field] = translated[field].strip()
+                text = translated.get(field)
+                if isinstance(text, str) and text.strip():
+                    entry[field] = text.strip()
+                    done.add((family, key, field))
                     applied += 1
-                else:
-                    missing += 1
+    missing = sum(1 for family, (_section, rows) in families.items()
+                  for key, fields in rows.items() for field in fields
+                  if (family, key, field) not in done)
     _dump(target, data)
     print(f"{lang}: applied {applied} fields, still missing {missing}")
     _ledger({"event": "merge", "lang": lang, "applied": applied,
-             "missing": missing, "quarantined": quarantined})
+             "missing": missing, "quarantined": quarantined,
+             "strays": len(strays)})
+    stray = _report_strays(strays, "current game data")
     if quarantined:
         print(f"{lang}: {quarantined} fragments QUARANTINED — nothing from "
               f"them reached data_{lang}.json")
+    if quarantined or stray:
         sys.exit(1)
 
 
@@ -336,8 +406,8 @@ UI_MIN_GROUP = 12
 GLOSSARY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "i18n_glossary.json")
 # Directories worth scanning for t("key") call sites. scripts/ is excluded on
-# purpose: translations_data*.py holds key->text tables, so every key would
-# look referenced.
+# purpose: it is tooling, and a tool that lists keys (this one, the gates'
+# helpers) would make every key look referenced from a game screen.
 UI_SCAN_ROOTS = ("game", "kv", "data")
 UI_SCAN_FILES = ("main.py",)
 UI_SCAN_SUFFIXES = (".py", ".kv", ".json")
@@ -578,38 +648,46 @@ def extract_ui(lang):
 
 
 def merge_ui(lang):
+    """UI keys are global dotted paths, so a fragment's batch name does not
+    matter at all: every key is placed wherever en.json has it."""
     target = _ui_path(lang)
     data = _load(target)
-    applied = missing = quarantined = 0
-    for name, rows in _ui_batches(lang):
-        fragment_path = os.path.join(OUT_DIR, f"ui_{lang}__{name}.json")
-        if not os.path.exists(fragment_path):
-            missing += len(rows)
-            continue
+    pivot = _ui_flat(_load(_ui_path(UI_PIVOT)))
+    done = set()
+    applied = quarantined = 0
+    strays = []
+    for _batch, fragment_path in _fragments(f"ui_{lang}__"):
+        fname = os.path.basename(fragment_path)
         fragment = _load(fragment_path)
         fragment = fragment.get("entries", fragment)
         hits = _fragment_scaffolding(fragment)
         if hits:
             _quarantine(fragment_path, hits)
             quarantined += 1
-            missing += len(rows)
             continue
-        for path in rows:
-            value = fragment.get(path)
+        for path, value in fragment.items():
+            if path.startswith("_"):
+                continue    # batch metadata (_lang, _glossary) echoed back
+            if path not in pivot:
+                strays.append(f"{fname}: {path}")
+                continue
             if isinstance(value, dict):
                 value = value.get("text")
             if isinstance(value, str) and value.strip():
                 _ui_set(data, path, value.strip())
+                done.add(path)
                 applied += 1
-            else:
-                missing += 1
+    missing = len(set(pivot) - done)
     _dump_ui(target, data)
     print(f"{lang}: applied {applied} keys, still missing {missing}")
     _ledger({"event": "merge-ui", "lang": lang, "applied": applied,
-             "missing": missing, "quarantined": quarantined})
+             "missing": missing, "quarantined": quarantined,
+             "strays": len(strays)})
+    stray = _report_strays(strays, f"key of {UI_PIVOT}.json")
     if quarantined:
         print(f"{lang}: {quarantined} fragments QUARANTINED — nothing from "
               f"them reached {lang}.json")
+    if quarantined or stray:
         sys.exit(1)
 
 
@@ -630,17 +708,25 @@ PREWAVE_MIN_KEYS = 2
 # ...while being effectively absent from the old corpus: frequent old words
 # are established vocabulary, which also filters stopwords out for free.
 PREWAVE_OLD_MAX = 1
+# The glossary columns written in the source languages. Both consumers of
+# _glossary_words match source text (the ru master, the en data files); the
+# target-language columns and "note" are mostly Russian commentary for
+# translators («мн.», «одно слово везде, НЕ чередовать»), and reading them
+# would make every common word in it a "known term".
+GLOSSARY_SOURCE_COLUMNS = (UI_PIVOT, UI_MASTER)
 
 
 def _glossary_words():
-    """Every token the glossary already legislates or told prewave to ignore."""
+    """Every source-language token the glossary legislates or told prewave to
+    ignore."""
     if not os.path.exists(GLOSSARY_PATH):
         return set()
     glossary = _load(GLOSSARY_PATH)
     words = set()
     for spec in glossary.get("terms", {}).values():
         if isinstance(spec, dict):
-            for value in spec.values():
+            for column in GLOSSARY_SOURCE_COLUMNS:
+                value = spec.get(column)
                 if isinstance(value, str):
                     words.update(PREWAVE_TOKEN.findall(value.casefold()))
     words.update(word.casefold()
@@ -737,6 +823,8 @@ CALIBRATION_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 QA_SIZE_DEFAULT = 40
 QA_CONTROL_SHARE = 0.25
 QA_LONG_PROSE = 120
+# Set in the .meta.json sidecar once qa-report has counted that round.
+QA_REPORTED_KEY = "reported_at"
 
 
 def _calibration():
@@ -826,7 +914,13 @@ def qa_report(lang):
             raise SystemExit(f"{os.path.relpath(path, ROOT)} не найден — "
                              f"сначала qa-sample и прогон i18n-qa")
     verdicts = _load(verdicts_path)
-    selectors = _load(meta_path).get("selectors", {})
+    meta = _load(meta_path)
+    if meta.get(QA_REPORTED_KEY):
+        raise SystemExit(f"выборка {os.path.relpath(meta_path, ROOT)} уже "
+                         f"учтена в калибровке ({meta[QA_REPORTED_KEY]}) — "
+                         f"повторный учёт удвоил бы счётчики; новый раунд "
+                         f"начинается с qa-sample")
+    selectors = meta.get("selectors", {})
     unanswered = sorted(set(selectors) - set(verdicts))
     if unanswered:
         raise SystemExit(f"нет вердикта для {len(unanswered)} ключей выборки "
@@ -850,6 +944,10 @@ def qa_report(lang):
             if selector == "control":
                 broken_controls.append((key, verdict))
     _dump(CALIBRATION_PATH, calibration)
+    # Marked only after the calibration is written: a crash in between leaves
+    # the round unreported and safe to re-run, never counted twice.
+    meta[QA_REPORTED_KEY] = time.strftime("%Y-%m-%d %H:%M:%S")
+    _dump(meta_path, meta)
 
     for selector, tally in sorted(tallies.items()):
         total = tally["defects"] + tally["clean"]
@@ -861,24 +959,40 @@ def qa_report(lang):
     print(f"калибровка -> {os.path.relpath(CALIBRATION_PATH, ROOT)}")
 
 
+def main(argv=None):
+    """Dispatch a command. An unknown command or a missing argument is a usage
+    error (exit 2), never a silent status run with exit 0 — wave scripts judge
+    a step by its exit code."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", metavar="command")
+    commands.add_parser("extract")
+    commands.add_parser("merge").add_argument("lang")
+    commands.add_parser("status")
+    commands.add_parser("extract-ui").add_argument("lang")
+    commands.add_parser("merge-ui").add_argument("lang")
+    commands.add_parser("status-ui")
+    commands.add_parser("prewave").add_argument("ref")
+    sample = commands.add_parser("qa-sample")
+    sample.add_argument("lang")
+    sample.add_argument("size", nargs="?", type=int, default=QA_SIZE_DEFAULT)
+    commands.add_parser("qa-report").add_argument("lang")
+    args = parser.parse_args(argv)
+
+    handlers = {
+        None: status,
+        "extract": extract,
+        "merge": lambda: merge(args.lang),
+        "status": status,
+        "extract-ui": lambda: extract_ui(args.lang),
+        "merge-ui": lambda: merge_ui(args.lang),
+        "status-ui": status_ui,
+        "prewave": lambda: prewave(args.ref),
+        "qa-sample": lambda: qa_sample(args.lang, args.size),
+        "qa-report": lambda: qa_report(args.lang),
+    }
+    handlers[args.command]()
+
+
 if __name__ == "__main__":
-    command = sys.argv[1] if len(sys.argv) > 1 else "status"
-    if command == "extract":
-        extract()
-    elif command == "merge":
-        merge(sys.argv[2])
-    elif command == "extract-ui":
-        extract_ui(sys.argv[2])
-    elif command == "merge-ui":
-        merge_ui(sys.argv[2])
-    elif command == "status-ui":
-        status_ui()
-    elif command == "prewave":
-        prewave(sys.argv[2])
-    elif command == "qa-sample":
-        qa_sample(sys.argv[2],
-                  int(sys.argv[3]) if len(sys.argv) > 3 else QA_SIZE_DEFAULT)
-    elif command == "qa-report":
-        qa_report(sys.argv[2])
-    else:
-        status()
+    main()

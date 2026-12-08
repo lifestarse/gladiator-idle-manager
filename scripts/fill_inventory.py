@@ -4,7 +4,8 @@ Loads the real save, appends 1000 items picked randomly from weapons /
 armor / accessories / relics, each with a random upgrade_level (0-5)
 and a small chance of a random enchantment. Saves back.
 
-Backs up the current save to .before_1000 before writing.
+Closes a running game and backs up the save to a new timestamped name first
+(scripts/save_safety.py).
 
 Run:
     python scripts/fill_inventory.py
@@ -13,25 +14,19 @@ Run:
 import os
 import sys
 import random
-import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from scripts.save_safety import SAVE_PATH, prepare_save_write
 from game.engine import GameEngine
 from game.data_loader import data_loader
 
 
 def main():
-    real_save = os.path.join(os.path.expanduser("~"),
-                             ".gladiator_idle_save.json")
-    backup = real_save + ".before_1000"
-
-    if not os.path.exists(real_save):
-        print(f"[error] No save at {real_save} — open the game first to init.")
+    if not os.path.exists(SAVE_PATH):
+        print(f"[error] No save at {SAVE_PATH} — open the game first to init.")
         return
-
-    shutil.copy2(real_save, backup)
-    print(f"[backup] {real_save} -> {backup}")
+    real_save = prepare_save_write("before_1000")
 
     eng = GameEngine()
     eng.SAVE_PATH = real_save

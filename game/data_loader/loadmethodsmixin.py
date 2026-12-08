@@ -1,6 +1,8 @@
-# Build: 2
+# Build: 3
 """DataLoader _LoadMethodsMixin."""
 from ._shared import *  # noqa: F401,F403
+from game.constants import ITEMS_KEY, ITEM_STAT_FIELDS
+
 from ._shared import _data_dir, _log, _validate_ids
 
 
@@ -32,13 +34,13 @@ class _LoadMethodsMixin:
     def _normalize_item(item):
         """Normalize JSON item fields to match the engine's expected keys.
 
-        JSON uses base_str/base_agi/base_vit; engine expects str/agi/vit.
+        JSON uses base_str/base_agi/base_vit; engine expects str/agi/vit
+        (ITEM_STAT_FIELDS).
         """
         if "base_str" in item and "str" not in item:
             item = dict(item)
-            item["str"] = item.pop("base_str")
-            item["agi"] = item.pop("base_agi", 0)
-            item["vit"] = item.pop("base_vit", 0)
+            for json_field, engine_field in ITEM_STAT_FIELDS.items():
+                item[engine_field] = item.pop(json_field, 0)
         return item
 
     def _load_items(self, base, filename):
@@ -46,7 +48,7 @@ class _LoadMethodsMixin:
         data = self._read_json(os.path.join(base, filename))
         if not data:
             return []
-        raw = data.get("items", [])
+        raw = data.get(ITEMS_KEY, [])
         _validate_ids(raw, filename)
         return [self._normalize_item(i) for i in raw]
 

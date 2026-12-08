@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Tests for the remote content overlay.
 
 The overlay's entire value depends on one property: a bad patch must be
@@ -254,6 +254,33 @@ def test_whitelist_fields_exist_in_the_real_data_files():
         present = {key for entry in entries for key in entry}
         unknown = set(fields) - present
         assert not unknown, f"{section}: whitelisted fields absent from {fname}: {unknown}"
+
+
+def test_item_stat_patch_lands_on_the_loaded_item():
+    """A patch names item stats as the data files do (base_str), while the
+    loader has already renamed them to the engine's (str) when the overlay
+    runs. Driven through the real loader so the rename and the overlay cannot
+    drift apart again — every item stat patch used to vanish silently here.
+    """
+    from game.data_loader import data_loader
+
+    def blade():
+        return next(w for w in data_loader.weapons if w["id"] == "rusty_blade")
+
+    data_loader._loaded = False
+    data_loader.load_all()
+    patched_str = blade()["str"] + 7
+    try:
+        applied = gamedata.apply_patch(data_loader, {"weapons": {"rusty_blade": {
+            "base_str": patched_str, "base_vit": 3}}})
+        assert applied == 2
+        assert blade()["str"] == patched_str
+        assert blade()["vit"] == 3
+        assert "base_str" not in blade() and "base_vit" not in blade()
+    finally:
+        data_loader._loaded = False
+        data_loader.load_all()
+    assert blade()["str"] != patched_str
 
 
 # ---------------------------------------------------------------- manifest
