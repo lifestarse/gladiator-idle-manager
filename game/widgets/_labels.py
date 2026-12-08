@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Widgets — AutoShrinkLabel + text measurement helper."""
 from ._imports import *  # noqa: F401,F403
 
@@ -38,7 +38,11 @@ class AutoShrinkLabel(Label):
     def __init__(self, **kwargs):
         kwargs.setdefault('font_name', 'PixelFont')
         super().__init__(**kwargs)
-        self._base_font_size = self.font_size
+        # A font_size given in kwargs was already recorded by on_font_size
+        # (and may have been shrunk since, so self.font_size is not the
+        # base any more). Only Label's untouched default is left to record.
+        if self._base_font_size <= 0:
+            self._base_font_size = self.font_size
         self.bind(texture_size=self._check_fit,
                   single_line=self._fit_single_line,
                   width=self._fit_single_line)
@@ -48,7 +52,9 @@ class AutoShrinkLabel(Label):
             Clock.schedule_once(self._fit_single_line, 0)
 
     def on_text(self, *args):
-        if self._shrinking:
+        # Base not known yet: text arrived through the constructor ahead of
+        # font_size. on_font_size records the base once font_size lands.
+        if self._shrinking or self._base_font_size <= 0:
             return
         self._shrinking = True
         self.font_size = self._base_font_size
@@ -91,8 +97,13 @@ class AutoShrinkLabel(Label):
             self._shrinking = False
 
     def on_font_size(self, *args):
-        if self._base_font_size == 0:
+        # Every font_size change made outside our own shrink passes is the
+        # new design size. kv children are built with Label's default size
+        # first and get their kv `font_size` only after __init__, so the
+        # value captured in __init__ is not final.
+        if not self._shrinking:
             self._base_font_size = self.font_size
+            self._fit_single_line()
 
 
 class PixelBadge(AutoShrinkLabel):

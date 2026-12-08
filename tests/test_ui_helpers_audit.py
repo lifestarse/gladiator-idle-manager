@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Regression gate for the ui_helpers audit fixes (2026-12).
 
 Each test pins one defect that shipped:
@@ -33,14 +33,12 @@ from kivy.properties import ListProperty, NumericProperty, StringProperty
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.widget import Widget
-from kivy.weakmethod import WeakMethod
 
 from game.widgets import MinimalBar, ScrollSafeButtonMixin
 from game.ui_helpers import _layouts
 from game.ui_helpers import _combat_animations
 from game.ui_helpers import _language_picker as lp
 from game.ui_helpers._widgets import item_icon_source
-from game.screens.shared import _safe_clear, _safe_rebind
 
 # Fast hold timings so a test runs in well under a second.
 _DELAY = 0.02
@@ -142,34 +140,8 @@ def test_hold_repeat_stops_when_released_outside_the_button():
     assert finishes == 1
 
 
-def _height_observers(grid):
-    # bind() stores plain functions wrapped in a WeakMethod.
-    found = []
-    for cb in grid.get_property_observers('minimum_height'):
-        fn = cb() if isinstance(cb, WeakMethod) else cb
-        if fn is _layouts._sync_height_to_minimum:
-            found.append(fn)
-    return found
-
-
-@pytest.mark.parametrize("cycle", ["batch_fill", "grid_batch", "safe_clear"])
-def test_height_sync_does_not_stack_observers(cycle):
-    grid = GridLayout(cols=1, size_hint_y=None)
-    for _ in range(5):
-        if cycle == "batch_fill":
-            _layouts._batch_fill_grid(grid, [Widget()])
-        elif cycle == "grid_batch":
-            with _layouts.grid_batch(grid):
-                grid.clear_widgets()
-                grid.add_widget(Widget())
-        else:
-            _safe_clear(grid)
-            grid.add_widget(Widget())
-            _safe_rebind(grid)
-    _pump(0.02)  # let _safe_clear's scheduled rebind run too
-    total = len(grid.get_property_observers('minimum_height'))
-    assert len(_height_observers(grid)) == 1
-    assert total <= 2, "only kv's rule (if any) and one sync may observe"
+# Height-observer leaks (batch_fill / grid_batch / _safe_clear) are pinned
+# by tests/test_ui_widgets_audit.py::test_grid_helpers_do_not_leak_minimum_height_observers.
 
 
 def test_batch_fill_keeps_the_callers_cache_key():
@@ -235,12 +207,12 @@ def test_invalidate_all_caches_reaches_the_expedition_grid():
     scr = _hunts_screen()
     grid = scr.ids["expedition_grid"]
     grid.add_widget(Widget())
-    grid._exp_hunts_key = ("cached",)
+    grid._exp_grid_key = ("cached",)
 
     class _Host:
         ids = scr.ids
     BaseScreen._invalidate_all_caches(_Host())
-    assert grid._exp_hunts_key is None
+    assert grid._exp_grid_key is None
 
 
 class _FakeApp:

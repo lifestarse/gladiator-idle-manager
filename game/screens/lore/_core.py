@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """LoreScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -65,12 +65,11 @@ class LoreScreen(BaseScreen, _LogsMixin, _StatsQuestsMixin, _DiamondsMixin, _Eve
         if self.lore_subview:
             return
         engine = App.get_running_app().engine
-        # Not _update_top_bar: its cache wipe would reset the diamond shop's
-        # _dshop_key every tick. Both of this screen's keys are complete —
-        # the tabs key holds the labels, the shop key the costs and (via
-        # _needs_rebuild) the language — and stats/quests clear the shop key
-        # themselves through grid_batch when they take over lore_grid.
-        self._refresh_top_bar()
+        # _update_top_bar leaves the rebuild keys alone (BaseScreen drops
+        # them on screen entry instead), so the diamond shop's _dshop_key
+        # survives the per-tick refresh; stats/quests clear it themselves
+        # through grid_batch when they take over lore_grid.
+        self._update_top_bar()
         if self.lore_tab == "achievements":
             self.achievements_data = engine.get_achievements()
             refresh_achievement_grid(self)

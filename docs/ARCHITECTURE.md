@@ -49,7 +49,7 @@ gladiator-idle-manager/
 |   |
 |   |-- screens/
 |       |-- __init__.py
-|       |-- shared.py          # Shared utilities: _safe_clear, _safe_rebind, hit sound
+|       |-- shared.py          # Shared utilities: _safe_clear, hit sound
 |       |-- arena.py           # ArenaScreen: battle UI, enemy preview, pit/boss buttons
 |       |-- roster.py          # RosterScreen: fighter list, stats, equip, hire, level up
 |       |-- forge.py           # ForgeScreen: buy equipment, upgrade, enchant, inventory

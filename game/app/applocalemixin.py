@@ -1,4 +1,4 @@
-# Build: 8
+# Build: 9
 """App _AppLocaleMixin."""
 from game.app._shared import *  # noqa: F401,F403
 
@@ -116,6 +116,7 @@ class _AppLocaleMixin:
         from game.localization import load_languages
         from game.data_loader import data_loader
         from game.engine import GameEngine
+        from game.base_screen import BaseScreen
         # Reload BEFORE selecting: the pack landed on disk after the initial
         # load, so set_language() would not find the code yet and would fall
         # back to English.
@@ -126,6 +127,15 @@ class _AppLocaleMixin:
         data_loader.switch_language(lang_code, reload=True)
         GameEngine._wire_data()
         self._init_locale_strings()
+        # Rebuild-cache keys hold no language: drop them so every screen's
+        # next refresh repaints its tabs and cards in the new language,
+        # including the screen currently on display. No ScreenManager yet
+        # when this runs before build() finished.
+        sm = getattr(self, "sm", None)
+        if sm is not None:
+            for screen in sm.screens:
+                if isinstance(screen, BaseScreen):
+                    screen._invalidate_all_caches()
 
     def _finish_first_launch(self, lang_code):
         self._apply_language_now(lang_code)

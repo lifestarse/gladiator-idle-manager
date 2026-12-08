@@ -1,12 +1,18 @@
-# Build: 4
+# Build: 5
 """Widgets — NavBar, NavButton, TouchPanel."""
 from ._imports import *  # noqa: F401,F403
 from ._scroll import ScrollSafeButtonMixin  # noqa: F401
+from ._labels import measure_text
 
 # Level-locked nav tab: dimmer than plain inactive, so "not here yet" reads
 # differently from "not selected".
 _NAV_LOCKED = (0.38, 0.34, 0.42, 1)
 _NAV_LOCKED_ICON = (0.30, 0.28, 0.34, 1)
+# Caption font: design size, floor when shrinking a long translation to the
+# button width, and a safety margin so the fitted text never touches the edge.
+_NAV_FONT_SP = 9
+_NAV_MIN_FONT_SP = 5
+_NAV_FIT_SAFETY = 0.95
 
 
 class NavBar(BoxLayout):
@@ -45,7 +51,7 @@ class NavButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
         )
         self._text_label = Label(
             text=self.text,
-            font_size=sp(9),
+            font_size=sp(_NAV_FONT_SP),
             font_name='PixelFont',
             halign="center",
             valign="top",
@@ -57,7 +63,7 @@ class NavButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
                   is_active=self._update, text=self._update,
                   icon_source=self._update, locked=self._update,
                   lock_level=self._update)
-        self._text_label.bind(texture_size=self._update)
+        self._measured = ("", 0)  # (caption, natural width at the design size)
         Clock.schedule_once(self._update, 0)
 
     def _update(self, *args):
@@ -80,22 +86,37 @@ class NavButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
 
         # Locked tabs advertise the level that opens them instead of a name
         # the player cannot use yet. ASCII-only: PixelFont has no lock glyph.
-        self._text_label.text = (f"LV {self.lock_level}" if self.locked
-                                 else self.text)
+        caption = f"LV {self.lock_level}" if self.locked else self.text
+        self._text_label.text = caption
         self._text_label.color = list(color)
         self._text_label.pos = (self.x, self.y)
         self._text_label.size = (self.width, self.height * 0.38)
         self._text_label.text_size = (self.width, self.height * 0.38)
-        # Auto-shrink nav text to fit width
-        if self.width > 0 and self._text_label.texture_size[0] > self.width:
-            ratio = self.width / max(1, self._text_label.texture_size[0])
-            self._text_label.font_size = max(sp(5), sp(9) * ratio * 0.95)
-        elif self.width > 0 and self._text_label.font_size < sp(9):
-            self._text_label.font_size = sp(9)
+        # Auto-shrink the caption to the button width. The rendered texture
+        # cannot tell us about overflow — text_size clamps it to the width
+        # and wraps mid-word instead — so measure the unwrapped caption.
+        if self.width > 0:
+            natural = self._natural_caption_width(caption)
+            base_fs = sp(_NAV_FONT_SP)
+            if natural > self.width:
+                self._text_label.font_size = max(
+                    sp(_NAV_MIN_FONT_SP),
+                    base_fs * self.width / natural * _NAV_FIT_SAFETY)
+            else:
+                self._text_label.font_size = base_fs
         # Sync all NavButton font sizes to smallest in parent NavBar.
         if isinstance(self.parent, NavBar):
             Clock.unschedule(self.parent._sync_font_sizes)
             Clock.schedule_once(self.parent._sync_font_sizes, 0)
+
+    def _natural_caption_width(self, caption):
+        """Unwrapped width of *caption* at the design size, cached per text
+        (_update runs on every pos/size change)."""
+        if self._measured[0] != caption:
+            self._measured = (caption, measure_text(
+                caption, sp(_NAV_FONT_SP), self._text_label.font_name,
+                bold=True))
+        return self._measured[1]
 
 
 class TouchPanel(BoxLayout):

@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """ui_helpers._layouts — grid batching, rebuild-cache keys, tap binding."""
 from kivy.clock import Clock
 
@@ -23,30 +23,6 @@ def _invalidate_grid_cache(grid, keep=None):
     for attr in list(vars(grid)):
         if attr.endswith('_key') and attr != keep:
             setattr(grid, attr, None)
-
-
-def _sync_height_to_minimum(grid, minimum_height):
-    """minimum_height → height observer shared by every batched grid.
-
-    One module-level function rather than ``grid.setter('height')``: the
-    setter is a fresh functools.partial on every call, so
-    ``unbind(minimum_height=grid.setter('height'))`` never matched the
-    observer bound earlier and each rebuild stacked another one on the grid.
-    Kivy compares observers by identity and skips a duplicate bind, so with
-    this single object the unbind/bind pair is exact and idempotent.
-    """
-    grid.height = minimum_height
-
-
-def _pause_height_sync(grid):
-    """Stop following minimum_height while a batch of children is added."""
-    grid.unbind(minimum_height=_sync_height_to_minimum)
-
-
-def _resume_height_sync(grid):
-    """Snap height to the content once and follow minimum_height again."""
-    grid.height = grid.minimum_height
-    grid.bind(minimum_height=_sync_height_to_minimum)
 
 
 def _needs_rebuild(obj, key_attr, new_key, require_children=False):
@@ -79,45 +55,45 @@ def _needs_rebuild(obj, key_attr, new_key, require_children=False):
     return True
 
 
+# Height tracking: every content grid declares `height: self.minimum_height`
+# in kv, and GridLayout already coalesces N add_widget() calls into one
+# layout pass through its Clock trigger. The helpers below therefore never
+# (un)bind minimum_height themselves — grid.setter('height') returns a new
+# partial on every call, so such an unbind never matched and each call only
+# piled up another observer.
+
+
 @contextmanager
 def grid_batch(grid):
-    """Context manager: unbinds minimum_height during widget adds, rebinds after.
+    """Context manager for rebuilding a grid's content in place.
+
+    Drops the grid's rebuild keys on entry (its content is about to change).
     Usage:
         with grid_batch(grid):
             grid.clear_widgets()
             grid.add_widget(...)
     """
     _invalidate_grid_cache(grid)
-    _pause_height_sync(grid)
-    try:
-        yield grid
-    finally:
-        _resume_height_sync(grid)
+    yield grid
 
 
 def _batch_fill_grid(grid, widgets, keep_key=None):
-    """Add widgets to grid with only one layout pass instead of N.
+    """Replace the grid's children with *widgets*.
 
-    Pauses the minimum_height→height sync before the loop so that each
-    add_widget() does NOT trigger a height update, sets height once at the
-    end, then resumes it. Skips reparenting if widgets are already the
-    grid's children.
-
-    ``keep_key``: the _*_key attribute the caller stored on the grid for
-    this very content (see _invalidate_grid_cache); every other key is
-    wiped because the grid now shows something else.
+    Skips reparenting if widgets are already the grid's children.
+    keep_key: the _*_key attribute the caller just recorded (via
+    _needs_rebuild) for exactly this content; every other key on the grid
+    describes content that is being replaced and is wiped.
     """
     if (grid.children and len(grid.children) == len(widgets)
             and all(a is b for a, b in zip(reversed(grid.children), widgets))):
         return
     _invalidate_grid_cache(grid, keep=keep_key)
-    _pause_height_sync(grid)
     grid.clear_widgets()
     for w in widgets:
         if w.parent:
             w.parent.remove_widget(w)
         grid.add_widget(w)
-    _resume_height_sync(grid)
 
 
 def bind_hold_repeat(btn, on_step, on_finish=None,

@@ -1,9 +1,12 @@
-# Build: 7
+# Build: 8
 """ui_helpers._expedition — expedition cards + status rendering."""
 from game.widgets import MinimalBar
 
 from ._imports import *  # noqa: F401,F403
 from ._layouts import _batch_fill_grid, _needs_rebuild
+
+# Rebuild-cache attribute on expedition_grid (see refresh_expedition_grid).
+_EXP_GRID_KEY = '_exp_grid_key'
 
 
 # ============================================================
@@ -204,28 +207,30 @@ def refresh_expedition_grid(expedition_screen):
         return
 
     tab = getattr(expedition_screen, "expedition_tab", "missions")
+    # One key for both tabs, tagged with the tab: the grid holds either
+    # mission or hunt cards, so a key left over from the other tab must
+    # never match.
     if tab == "missions":
-        # Build cache key from status data (remaining times change every tick)
-        status_key = tuple((s["fighter_name"], s["remaining_text"]) for s in expedition_screen.status_data)
-        key_attr = '_exp_status_key'
-        if not _needs_rebuild(grid, key_attr, status_key, require_children=True):
+        # Remaining times are in the key, so this rebuilds once a second
+        # while missions run — the countdown text has to move.
+        status_key = tuple((s["fighter_name"], s["expedition_name"],
+                            s["remaining_text"])
+                           for s in expedition_screen.status_data)
+        if not _needs_rebuild(grid, _EXP_GRID_KEY, (tab, status_key),
+                              require_children=True):
             return
         cards = [build_expedition_status_card(s)
                  for s in expedition_screen.status_data]
     else:
         # Available expeditions — only rebuild if data changed
         exp_key = tuple(e["id"] for e in expedition_screen.expeditions_data)
-        # name is part of the key: send-popup buttons capture the fighter
-        # list (name + index), so a roster change with the same (index, level)
-        # pairs must still rebuild the cards.
-        fighters_key = tuple((f["index"], f["level"], f["name"])
+        fighters_key = tuple((f["index"], f["name"], f["level"])
                              for f in expedition_screen.fighters_for_send)
-        full_key = (exp_key, fighters_key)
-        key_attr = '_exp_hunts_key'
-        if not _needs_rebuild(grid, key_attr, full_key, require_children=True):
+        if not _needs_rebuild(grid, _EXP_GRID_KEY, (tab, exp_key, fighters_key),
+                              require_children=True):
             return
         cards = [
             build_expedition_card(exp, expedition_screen.fighters_for_send, expedition_screen)
             for exp in expedition_screen.expeditions_data
         ]
-    _batch_fill_grid(grid, cards, keep_key=key_attr)
+    _batch_fill_grid(grid, cards, keep_key=_EXP_GRID_KEY)

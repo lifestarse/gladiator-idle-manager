@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Widgets — MinimalButton (pixel-framed, variant-aware)."""
 from ._imports import *  # noqa: F401,F403
 from ._imports import _SCROLL_THRESHOLD  # noqa: F401
@@ -26,6 +26,10 @@ class MinimalButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
       'secondary' — dark fill, accent border + accent text
       'ghost'     — transparent fill, dim border; quiet toolbar actions
 
+    text_color: leave unset ([]) to follow the variant — TEXT_PRIMARY on
+    'primary', the accent (btn_color) on 'secondary'/'ghost'. Any colour
+    assigned, from kwargs or kv, wins, including one equal to TEXT_PRIMARY.
+
     font_size is a raw point size: pass plain integers (e.g. 11), NOT
     sp(11). The button applies sp() internally so the rendered text scales
     with screen density. Passing already-scaled values would double-scale.
@@ -33,7 +37,10 @@ class MinimalButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
 
     text = StringProperty("")
     btn_color = ListProperty(BTN_PRIMARY)
-    text_color = ListProperty(TEXT_PRIMARY)
+    # Empty = not set; see _text_color_or. An unset marker distinct from every
+    # real colour is what lets kv children (built without kwargs) opt in by
+    # assigning any colour, even the variant default.
+    text_color = ListProperty([])
     font_size = NumericProperty(11)
     icon_source = StringProperty("")
     variant = StringProperty("primary")
@@ -44,15 +51,13 @@ class MinimalButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
         return super().on_touch_down(touch)
 
     def __init__(self, **kwargs):
-        # Explicit text_color wins over the variant's derived text colour.
-        self._explicit_text_color = 'text_color' in kwargs
         super().__init__(**kwargs)
         self._base_fs = sp(self.font_size)
         from kivy.uix.anchorlayout import AnchorLayout
         self._anchor = AnchorLayout(anchor_x="center", anchor_y="center")
         self._box = BoxLayout(spacing=0, size_hint=(None, None))
         self._label = Label(
-            text=self.text, color=self.text_color,
+            text=self.text,
             font_size=sp(self.font_size), bold=True,
             font_name='PixelFont',
             size_hint=(None, None),
@@ -76,7 +81,7 @@ class MinimalButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
                   text=self._update_text, font_size=self._update_font_size,
                   btn_color=self._restyle, variant=self._restyle,
                   state=self._on_state, disabled=self._restyle,
-                  text_color=self._on_text_color,
+                  text_color=self._restyle,
                   icon_source=self._update_icon)
         if self.icon_source:
             self._update_icon()
@@ -146,22 +151,20 @@ class MinimalButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
             self._bg_color.rgba = _scaled(accent, _PRESS_DARKEN) if down else accent
             self._br_color.rgba = list(BTN_OUTLINE)
             hi_a, sh_a = BEVEL_LIGHT[3], BEVEL_DARK[3]
-            self._label.color = list(self.text_color)
+            self._label.color = self._text_color_or(TEXT_PRIMARY)
         elif v == 'secondary':
             fill = list(BG_ELEVATED)
             self._bg_color.rgba = _scaled(fill, _SECONDARY_PRESS_LIGHTEN) if down else fill
             self._br_color.rgba = accent
             hi_a = BEVEL_LIGHT[3] * _SECONDARY_BEVEL_SCALE
             sh_a = BEVEL_DARK[3] * _SECONDARY_BEVEL_SCALE
-            self._label.color = (list(self.text_color)
-                                 if self._explicit_text_color else accent)
+            self._label.color = self._text_color_or(accent)
         else:  # ghost
             self._bg_color.rgba = (1, 1, 1, 0.05) if down else (0, 0, 0, 0)
             self._br_color.rgba = (accent[0], accent[1], accent[2],
                                    _GHOST_BORDER_ALPHA)
             hi_a = sh_a = 0
-            self._label.color = (list(self.text_color)
-                                 if self._explicit_text_color else accent)
+            self._label.color = self._text_color_or(accent)
         # Pressed = bevel inverts (light moves to the bottom edge)
         if down:
             self._hi_color.rgba = (0, 0, 0, sh_a)
@@ -178,9 +181,9 @@ class MinimalButton(ScrollSafeButtonMixin, ButtonBehavior, Widget):
         self._base_fs = sp(self.font_size)
         self._label.font_size = sp(self.font_size)
 
-    def _on_text_color(self, *args):
-        self._explicit_text_color = True
-        self._restyle()
+    def _text_color_or(self, variant_color):
+        """The assigned text_color, or the variant's colour when unset."""
+        return list(self.text_color) if self.text_color else list(variant_color)
 
     def _update_icon(self, *args):
         if self.icon_source:
