@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Regression gate for the ui_helpers audit fixes (2026-12).
 
 Each test pins one defect that shipped:
@@ -195,6 +195,52 @@ def test_cache_key_follows_the_language(monkeypatch):
     monkeypatch.setattr(_layouts, "get_language", lambda: "ru")
     assert _layouts._needs_rebuild(grid, '_exp_hunts_key', key,
                                    require_children=True)
+
+
+def _hunts_screen():
+    class _Screen:
+        pass
+    scr = _Screen()
+    scr.ids = {"expedition_grid": GridLayout(cols=1)}
+    scr.expedition_tab = "hunts"
+    scr.expeditions_data = [{"id": "x"}]
+    scr.status_data = []
+    scr.fighters_for_send = [{"name": "A", "level": 1, "index": 0},
+                             {"name": "B", "level": 1, "index": 1}]
+    return scr
+
+
+def test_hunts_cards_follow_a_roster_change(monkeypatch):
+    """Send-popup buttons capture the fighter list, so a roster with the same
+    (index, level) pairs but other fighters must rebuild the hunt cards."""
+    from game.ui_helpers import _expedition
+    built = []
+
+    def fake_card(exp, fighters, screen):
+        built.append([f["name"] for f in fighters])
+        return Widget()
+    monkeypatch.setattr(_expedition, "build_expedition_card", fake_card)
+    scr = _hunts_screen()
+    _expedition.refresh_expedition_grid(scr)
+    _expedition.refresh_expedition_grid(scr)
+    assert built == [["A", "B"]], "unchanged roster must hit the cache"
+    scr.fighters_for_send = [{"name": "B", "level": 1, "index": 0},
+                             {"name": "C", "level": 1, "index": 1}]
+    _expedition.refresh_expedition_grid(scr)
+    assert built[-1] == ["B", "C"]
+
+
+def test_invalidate_all_caches_reaches_the_expedition_grid():
+    from game.base_screen import BaseScreen
+    scr = _hunts_screen()
+    grid = scr.ids["expedition_grid"]
+    grid.add_widget(Widget())
+    grid._exp_hunts_key = ("cached",)
+
+    class _Host:
+        ids = scr.ids
+    BaseScreen._invalidate_all_caches(_Host())
+    assert grid._exp_hunts_key is None
 
 
 class _FakeApp:

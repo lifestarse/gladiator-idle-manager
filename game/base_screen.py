@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """BaseScreen — unified base class for all game screens."""
 
 from kivy.uix.screenmanager import Screen
@@ -54,7 +54,7 @@ class BaseScreen(Screen):
     def _invalidate_all_caches(self):
         """Wipe all _*_key caches on self and all grid children."""
         _invalidate_grid_cache(self)
-        for grid_id in ('forge_grid', 'lore_grid', 'exp_grid', 'arena_grid',
+        for grid_id in ('forge_grid', 'lore_grid', 'expedition_grid', 'arena_grid',
                         'roster_rv', 'enemy_detail_grid', 'fighter_detail_grid'):
             grid = self.ids.get(grid_id)
             if grid:

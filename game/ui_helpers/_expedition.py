@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """ui_helpers._expedition — expedition cards + status rendering."""
 from game.widgets import MinimalBar
 
@@ -215,7 +215,11 @@ def refresh_expedition_grid(expedition_screen):
     else:
         # Available expeditions — only rebuild if data changed
         exp_key = tuple(e["id"] for e in expedition_screen.expeditions_data)
-        fighters_key = tuple((f["index"], f["level"]) for f in expedition_screen.fighters_for_send)
+        # name is part of the key: send-popup buttons capture the fighter
+        # list (name + index), so a roster change with the same (index, level)
+        # pairs must still rebuild the cards.
+        fighters_key = tuple((f["index"], f["level"], f["name"])
+                             for f in expedition_screen.fighters_for_send)
         full_key = (exp_key, fighters_key)
         key_attr = '_exp_hunts_key'
         if not _needs_rebuild(grid, key_attr, full_key, require_children=True):
