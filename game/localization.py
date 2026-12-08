@@ -1,10 +1,12 @@
-# Build: 37
+# Build: 38
 """Localization — loads translations from data/languages/*.json.
 
 Each JSON file is a flat {key: value} dict for one language.
 Fallback chain: current_lang → "en" → raw key.
-To add a new language, drop a new JSON (e.g. data/languages/uk.json)
-and list the code in SUPPORTED_LANGUAGES.
+Only English ships in the APK; every other language is a downloadable pack
+(game/remote_content/packs.py). The languages on offer are packs.OFFERED plus
+whatever the published manifest adds — see docs/content/README.md for how a
+new language is published.
 """
 
 import json
@@ -28,8 +30,6 @@ _requested_lang = None
 
 # {lang_code: {key: translated_string}}
 _LANG_DATA: dict[str, dict] = {}
-
-SUPPORTED_LANGUAGES = ("ru", "en", "uk", "de", "es", "fr", "it", "pt", "pl")
 
 
 def _languages_dir():
@@ -116,7 +116,7 @@ def _language_dirs():
     dirs = [_languages_dir()]
     try:
         from game.remote_content.packs import packs_dir
-        dirs.append(str(packs_dir()))
+        dirs.append(str(packs_dir(create=False)))
     except Exception as exc:  # noqa: BLE001 - bundled languages must still load
         _log.warning("Language packs directory unavailable: %s", exc)
     return dirs
@@ -171,15 +171,18 @@ def _is_language_file(fname):
 def load_languages(force=False):
     """Load UI language files from the bundled directory and installed packs.
 
-    Idempotent by default — each lang code is loaded at most once. The
-    bottom of this module auto-loads on import (for tests), and main.py
-    calls init_language() again on app build; without this guard every
-    startup logged each language twice. Pass force=True to re-read from
-    disk (dev hot-reload, and after a pack is installed at runtime).
+    Idempotent by default — each lang code is loaded at most once. Pass
+    force=True to re-read from disk (app startup once remote patches are
+    armed, and after a pack is installed at runtime).
+
+    Within one pass the first directory that has a code wins, also under
+    force=True: bundled before packs, so English — the terminal fallback of
+    t() — can never be shadowed by downloaded content.
 
     What counts as a language file is _is_language_file()'s call.
     """
     seen_dir = False
+    loaded_this_pass = set()
     for lang_dir in _language_dirs():
         if not os.path.isdir(lang_dir):
             continue
@@ -188,12 +191,15 @@ def load_languages(force=False):
             lang_code = _is_language_file(fname)
             if lang_code is None:
                 continue
+            if lang_code in loaded_this_pass:
+                continue
             if lang_code in _LANG_DATA and not force:
                 continue
             path = os.path.join(lang_dir, fname)
             try:
                 with open(path, "r", encoding="utf-8") as f:
                     _LANG_DATA[lang_code] = json.load(f)
+                loaded_this_pass.add(lang_code)
                 _log.info("Loaded language: %s (%d keys)", lang_code,
                           len(_LANG_DATA[lang_code]))
             except (json.JSONDecodeError, OSError) as exc:
@@ -321,16 +327,17 @@ def get_requested_language():
     return _requested_lang or _current_lang
 
 
-def get_available_languages():
-    """Return list of loaded language codes."""
-    return list(_LANG_DATA.keys())
-
-
 def init_language():
-    """Load language files. Current language is left at module default ("en");
-    a saved language code is applied later by engine.load() via set_language().
+    """Load language files for the app. Current language is left at module
+    default ("en"); a saved language code is applied later by engine.load()
+    via set_language().
+
+    Re-reads what the import-time auto-load already read: that load ran before
+    the app armed remote patches (game.remote_content.arm_patching), so it is
+    the plain bundled/pack text and the cached patches still have to be laid
+    over it.
     """
-    load_languages()
+    load_languages(force=True)
 
 
 # Auto-load on import if JSON files exist (for tests that don't call init_language)

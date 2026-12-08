@@ -1,10 +1,11 @@
-# Build: 3
+# Build: 4
 """Tests for data translations (achievements, expeditions, tutorial, enemies, etc.)."""
 import json
 import re
 import pytest
 from game.engine import GameEngine
-from game.localization import set_language, get_language, t, SUPPORTED_LANGUAGES
+from game.localization import set_language, get_language, t
+from game.remote_content.packs import OFFERED
 from game.data_loader import data_loader
 import game.achievements as A
 
@@ -54,7 +55,7 @@ def test_switch_language_ru_to_en():
     assert A.ACHIEVEMENTS[0]["name"] == "First Blood"
 
 
-@pytest.mark.parametrize("lang", SUPPORTED_LANGUAGES)
+@pytest.mark.parametrize("lang", [code for _name, code in OFFERED])
 def test_tutorial_keys_present_in_all_languages(lang):
     """Verify all 31 tutorial keys exist and are non-empty across all supported languages."""
     set_language(lang)

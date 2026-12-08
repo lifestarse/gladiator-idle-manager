@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """Downloadable language packs.
 
 Only English ships inside the APK. Every other language is a pack the player
@@ -38,7 +38,22 @@ _log = logging.getLogger(__name__)
 # concurrently, so the two small state files (.revisions.json, .fonts.json) are
 # read-modify-written under one lock. Without it two downloads finishing
 # together lose one record — the language installs but its font is forgotten.
+# Font files are written, renamed and recorded under the same lock, so the
+# garbage collector (which runs under it) never sees a renamed-but-unrecorded
+# font and deletes it.
 _state_lock = threading.Lock()
+
+# One download/install of a given language at a time. The picker and the
+# background sync can both decide to update the same pack; their files share
+# fixed .tmp names, and two overlapping installs would rename each other's
+# staging files away. Different languages still download in parallel.
+_lang_locks = {}
+_lang_locks_guard = threading.Lock()
+
+
+def _lang_lock(lang):
+    with _lang_locks_guard:
+        return _lang_locks.setdefault(lang, threading.Lock())
 
 # What the APK carries. Everything else is downloadable.
 BUNDLED_LANGS = ("en",)
@@ -120,19 +135,27 @@ def bundled_dir():
     return os.path.join(root, "data", "languages")
 
 
-def packs_dir():
-    """Writable directory holding downloaded packs.
-
-    Lives in user_data_dir() (app-private storage on Android), so it survives
-    app updates and disappears with an uninstall — exactly the lifetime a cache
-    of re-downloadable content should have.
-    """
-    path = user_data_dir() / PACKS_DIRNAME
+def _ensure_dir(path):
     try:
         path.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         _log.warning("[packs] cannot create %s: %s", path, exc)
     return path
+
+
+def packs_dir(create=True):
+    """Writable directory holding downloaded packs.
+
+    Lives in user_data_dir() (app-private storage on Android), so it survives
+    app updates and disappears with an uninstall — exactly the lifetime a cache
+    of re-downloadable content should have.
+
+    Readers pass create=False: looking for packs must not leave a directory
+    behind in the home of every test run and headless tool that imports
+    game.localization.
+    """
+    path = user_data_dir() / PACKS_DIRNAME
+    return _ensure_dir(path) if create else path
 
 
 def resolve(filename):
@@ -143,7 +166,7 @@ def resolve(filename):
     bundled = os.path.join(bundled_dir(), filename)
     if os.path.exists(bundled):
         return bundled
-    downloaded = packs_dir() / filename
+    downloaded = packs_dir(create=False) / filename
     if downloaded.exists():
         return str(downloaded)
     return None
@@ -153,6 +176,25 @@ def _tmp_path(path):
     return path.with_suffix(path.suffix + TMP_SUFFIX)
 
 
+def _stage(path, payload):
+    """Write JSON to path's .tmp sibling; the caller publishes it by renaming."""
+    _ensure_dir(path.parent)
+    tmp = _tmp_path(path)
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False)
+    return tmp
+
+
+def _discard_staged(paths):
+    """Best-effort removal of the .tmp siblings _stage() left for these paths."""
+    for path in paths:
+        try:
+            _tmp_path(path).unlink(missing_ok=True)
+        except OSError as exc:
+            _log.warning("[packs] could not remove staging file for %s: %s",
+                         path.name, exc)
+
+
 def _write_atomic(path, payload):
     """Write JSON so a reader sees either the old file or the whole new one.
 
@@ -160,10 +202,7 @@ def _write_atomic(path, payload):
     game routinely, and a truncated state file is indistinguishable from a
     corrupt one to the readers above — they fall back to "nothing installed".
     """
-    tmp = _tmp_path(path)
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False)
-    shutil.move(str(tmp), str(path))
+    shutil.move(str(_stage(path, payload)), str(path))
 
 
 REVISIONS_NAME = ".revisions.json"
@@ -174,7 +213,7 @@ def _pack_files(lang):
 
 
 def _revisions():
-    path = packs_dir() / REVISIONS_NAME
+    path = packs_dir(create=False) / REVISIONS_NAME
     if not path.exists():
         return {}
     try:
@@ -202,18 +241,17 @@ def _record_revision(lang, revision):
             _log.warning("[packs] could not record revision for %s: %s", lang, exc)
 
 
-def fonts_dir():
-    """Writable directory holding downloaded per-language fonts."""
-    path = packs_dir() / FONTS_SUBDIRNAME
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        _log.warning("[packs] cannot create %s: %s", path, exc)
-    return path
+def fonts_dir(create=True):
+    """Writable directory holding downloaded per-language fonts.
+
+    Readers pass create=False, as with packs_dir().
+    """
+    path = packs_dir(create=create) / FONTS_SUBDIRNAME
+    return _ensure_dir(path) if create else path
 
 
 def _fonts_state():
-    path = packs_dir() / FONTS_STATE_NAME
+    path = packs_dir(create=False) / FONTS_STATE_NAME
     if not path.exists():
         return {}
     try:
@@ -243,11 +281,15 @@ def _write_fonts_state(data):
 def _collect_garbage(state):
     """Delete font files no record references any more. Caller holds the lock."""
     referenced = {entry["file"] for entry in state.values()}
+    directory = fonts_dir(create=False)
+    if not directory.is_dir():
+        return
     try:
-        for path in fonts_dir().iterdir():
-            # A concurrent download writes its bytes here under a .tmp name
-            # before the rename that makes it referenced; deleting that leaves
-            # the download reporting failure for no reason.
+        for path in directory.iterdir():
+            # Font bytes are staged under a .tmp name. ensure_font() stages,
+            # renames and records under the same lock this runs under, so a
+            # .tmp seen here is a killed process's leftover, which the next
+            # download of that font overwrites — not ours to judge.
             if path.name.endswith(TMP_SUFFIX) or path.name in referenced:
                 continue
             path.unlink(missing_ok=True)
@@ -255,14 +297,19 @@ def _collect_garbage(state):
         _log.warning("[packs] could not tidy the font store: %s", exc)
 
 
+def _record_font_locked(lang, filename, sha256):
+    """Point a language at a font file. Caller holds _state_lock."""
+    data = _fonts_state()
+    data[lang] = {"file": filename, "sha256": sha256}
+    _write_fonts_state(data)
+    # A language moving to a new font leaves the old file behind unless
+    # something collects it, and fonts are megabytes.
+    _collect_garbage(data)
+
+
 def _record_font(lang, filename, sha256):
     with _state_lock:
-        data = _fonts_state()
-        data[lang] = {"file": filename, "sha256": sha256}
-        _write_fonts_state(data)
-        # A language moving to a new font leaves the old file behind unless
-        # something collects it, and fonts are megabytes.
-        _collect_garbage(data)
+        _record_font_locked(lang, filename, sha256)
 
 
 def _forget_font(lang):
@@ -296,7 +343,7 @@ def verified_font_path(lang):
     entry = _fonts_state().get(lang)
     if entry is None:
         return None
-    path = fonts_dir() / entry["file"]
+    path = fonts_dir(create=False) / entry["file"]
     try:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
@@ -322,7 +369,7 @@ def ensure_font(lang, base_url, entry, on_progress=None):
     filename = _font_filename(font)
     recorded = _fonts_state().get(lang)
     if recorded is not None and recorded["sha256"] == font["sha256"] \
-            and (fonts_dir() / filename).exists():
+            and (fonts_dir(create=False) / filename).exists():
         return True
 
     def on_bytes(received, total):
@@ -339,15 +386,22 @@ def ensure_font(lang, base_url, entry, on_progress=None):
     if not body.startswith(FONT_MAGIC):
         _log.warning("[packs] %s is not a font file — rejected", font["path"])
         return False
-    target = fonts_dir() / filename
-    tmp = _tmp_path(target)
-    try:
-        tmp.write_bytes(body)
-        shutil.move(str(tmp), str(target))
-    except OSError as exc:
-        _log.warning("[packs] could not write font %s: %s", filename, exc)
-        return False
-    _record_font(lang, filename, font["sha256"])
+    # Write, rename and record in one critical section: a garbage collection
+    # running between the rename and the record (another language's font
+    # landing, a corrupt font being forgotten) would see an unreferenced file
+    # and delete it. Two languages sharing a font also share its .tmp name,
+    # which the lock serialises.
+    with _state_lock:
+        target = fonts_dir() / filename
+        tmp = _tmp_path(target)
+        try:
+            tmp.write_bytes(body)
+            shutil.move(str(tmp), str(target))
+        except OSError as exc:
+            _log.warning("[packs] could not write font %s: %s", filename, exc)
+            _discard_staged([target])
+            return False
+        _record_font_locked(lang, filename, font["sha256"])
     _log.info("[packs] installed font %s for %s", filename, lang)
     return True
 
@@ -370,21 +424,17 @@ def is_installed(lang):
     return all(resolve(name) is not None for name in _pack_files(lang))
 
 
-def installed_languages():
-    return {code for _name, code in OFFERED if is_installed(code)}
-
-
 def installed_codes_on_disk():
     """Language codes with a complete pack in the packs directory.
 
-    Unlike installed_languages() this is not filtered through OFFERED, so a
-    language that arrived purely via the manifest (no APK release) is still
-    seen by the background updater. And unlike is_installed() it ignores the
-    bundled directory — on a dev checkout every language is bundled, and
-    "installed" there must not mean "download all eight packs on every sync".
+    Not filtered through OFFERED, so a language that arrived purely via the
+    manifest (no APK release) is still seen by the background updater. And
+    unlike is_installed() it ignores the bundled directory — on a dev checkout
+    every language is bundled, and "installed" there must not mean "download
+    all eight packs on every sync".
     """
     from ._manifest import valid_lang_code
-    directory = packs_dir()
+    directory = packs_dir(create=False)
     codes = set()
     try:
         for path in directory.glob("*.json"):
@@ -403,7 +453,7 @@ def remove(lang):
     """Delete a downloaded pack. Bundled languages cannot be removed."""
     if lang in BUNDLED_LANGS:
         return False
-    directory = packs_dir()
+    directory = packs_dir(create=False)
     removed = False
     for name in _pack_files(lang):
         try:
@@ -558,14 +608,21 @@ def languages_reference_leaves(reference):
 def install(lang, payload, revision=None):
     """Validate and write a pack. Returns True when the language is usable.
 
-    Both files land or neither does: the UI file is written last, and
-    is_installed() checks for both, so an interrupted install reads as absent.
+    Both files are staged before either is published, so the likely failures
+    (a full disk, a bad path in the payload) happen while the previously
+    installed revision is still untouched — an update that cannot be written
+    keeps the language the player is running. The UI file is renamed last and
+    is_installed() checks for both, so an interrupted fresh install reads as
+    absent. The revision is recorded only after both renames, so anything
+    short of that is retried by the next sync().
     """
     ui, data = validate_pack(payload, lang)
     if ui is None:
         return False
     directory = packs_dir()
     ui_name, data_name = _pack_files(lang)
+    # Publication order: data first, UI last (see above).
+    targets = [directory / data_name, directory / ui_name]
     try:
         # Reconstitute the nested shape (enchant_names, help_sections) from the
         # flat validated leaves, using bundled en.json as the mould.
@@ -575,11 +632,18 @@ def install(lang, payload, revision=None):
         for path, text in ui.items():
             set_path(document, path, text)
 
-        _write_atomic(directory / data_name, data)
-        _write_atomic(directory / ui_name, document)
+        for target, content in zip(targets, (data, document)):
+            _stage(target, content)
     except (OSError, KeyError, IndexError, ValueError) as exc:
         _log.warning("[packs] install of %s failed: %s", lang, exc)
-        remove(lang)
+        _discard_staged(targets)
+        return False
+    try:
+        for target in targets:
+            shutil.move(str(_tmp_path(target)), str(target))
+    except OSError as exc:
+        _log.warning("[packs] could not publish %s: %s", lang, exc)
+        _discard_staged(targets)
         return False
     if revision is not None:
         _record_revision(lang, revision)
@@ -594,7 +658,15 @@ def download(lang, base_url, entry, on_progress=None):
     "installing" / "done" / "offline" / "failed" so the picker can animate
     without knowing anything about HTTP. fraction is 0.0-1.0 during the
     download when the server declares a size, and None otherwise.
+
+    A second download of the same language (the picker while the background
+    sync updates it) waits for the first instead of overlapping its install.
     """
+    with _lang_lock(lang):
+        return _download_locked(lang, base_url, entry, on_progress)
+
+
+def _download_locked(lang, base_url, entry, on_progress):
     def report(stage, fraction=None):
         if on_progress:
             try:

@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """Remote content overlay — ship text and balance fixes without a Play release.
 
 WHAT THIS IS NOT: a code updater. Nothing here downloads or executes Python.
@@ -20,21 +20,29 @@ Two guarantees shape the whole design:
 
 Guarantee 2 is what makes a bad patch survivable. See _cache.py for the
 safe-mode marker: if a launch dies while patched, the next one throws the cache
-away and comes up bundled. A fatal patch costs one launch instead of bricking
-every install until a Play release clears review.
+away, quarantines the revisions it held and comes up bundled. A fatal patch
+costs one launch instead of bricking every install until a Play release clears
+review.
+
+A cached patch is re-checked against the cached manifest every time it is
+applied, not only when it is downloaded: min_app/max_app and withdrawing an
+entry must still work after an APK update has moved the build.
+
+Patching is opt-in per process. Only the app arms it (arm_patching()), so tests
+and the headless tools that import game.localization never apply a cached patch
+and never raise the safe-mode marker in the developer's home directory.
 
 Wiring:
     game/localization.py       calls patch_language() as each file loads
     game/data_loader/_core.py  calls patch_gamedata() before the tier indexes
-    game/app/_core.py          calls confirm_healthy() once the UI is up,
+    game/app/_core.py          calls arm_patching() before loading content,
+                               confirm_healthy() once the UI is up,
                                and sync_async() to warm the cache for next time
 """
 from __future__ import annotations
 
 import logging
 import threading
-
-from game.storage import user_data_dir
 
 from . import _cache, _http, _manifest, _net, gamedata, languages, packs
 
@@ -57,17 +65,34 @@ MANIFEST_MAX_BYTES = 64 * 1024
 PATCH_MAX_BYTES = 1024 * 1024
 
 _enabled = None
+_armed = False
 _lock = threading.Lock()
+
+
+def arm_patching():
+    """Let this process apply cached patches. Called by the app, nobody else.
+
+    Importing game.localization loads languages straight away, and tests and
+    scripts/* import it without being the game. Unarmed, they never read a
+    cached patch and never write the safe-mode marker — a marker raised by a
+    process that never calls confirm_healthy() would make the next real launch
+    believe it crashed and throw the player's cache away.
+    """
+    global _armed
+    _armed = True
 
 
 def _patching_allowed():
     """Decide once per process whether cached patches may be applied.
 
-    Returns False — and leaves no trace on disk — when there is nothing cached,
-    which is the case on every fresh install, every desktop dev run and every
-    test. The marker dance only starts once there is actually a patch to apply.
+    Returns False — and leaves no trace on disk — when the process is not the
+    armed app, or when there is nothing cached, which is the case on every
+    fresh install. The marker dance only starts once there is actually a patch
+    to apply.
     """
     global _enabled
+    if not _armed:
+        return False
     if _enabled is not None:
         return _enabled
     with _lock:
@@ -78,6 +103,9 @@ def _patching_allowed():
             return _enabled
         try:
             if _cache.crashed_while_patched():
+                # Quarantine before discarding: once the files are gone, so is
+                # the record of which revisions killed the launch.
+                _cache.quarantine_cached()
                 _cache.discard_all()
                 _cache.clear_marker()
                 _log.warning("[remote] previous launch died while patched — "
@@ -95,12 +123,33 @@ def _patching_allowed():
 
 
 def _has_any_patch():
-    prefix = _cache.CACHE_PREFIX
-    skip = f"{prefix}{MANIFEST_CACHE}.json"
+    skip = f"{_cache.CACHE_PREFIX}{MANIFEST_CACHE}{_cache.CACHE_SUFFIX}"
     try:
-        return any(p.name != skip for p in user_data_dir().glob(f"{prefix}*.json"))
+        return any(p.name != skip for p in _cache.cache_files())
     except OSError:
         return False
+
+
+def _applicable_patch(cache_name, entry_name):
+    """The cached patch behind one manifest entry, or None if it must not apply.
+
+    A cached patch outlives the manifest it was fetched under. The manifest is
+    where min_app/max_app and withdrawal live, so the cache is checked against
+    it on every launch: the revision on disk must be exactly the one the cached
+    manifest still publishes for THIS build. An APK update past max_app, an
+    entry dropped from the manifest or a newer revision not fetched yet all
+    land on the bundled data, and the stale file is dropped.
+    """
+    patch = _cache.read(cache_name)
+    if not patch:
+        return None
+    entry = _cached_manifest_entries().get(entry_name)
+    if entry is None or _cache.revision(cache_name) != entry["revision"]:
+        _log.info("[remote] cached %s no longer matches the manifest — dropped",
+                  cache_name)
+        _cache.discard(cache_name)
+        return None
+    return patch
 
 
 def patch_language(lang_code, lang_data):
@@ -108,7 +157,7 @@ def patch_language(lang_code, lang_data):
     if not _patching_allowed():
         return 0
     try:
-        patch = _cache.read(f"lang_{lang_code}")
+        patch = _applicable_patch(f"lang_{lang_code}", f"lang.{lang_code}")
         if not patch:
             return 0
         applied = languages.apply_patch(lang_data, patch)
@@ -125,7 +174,7 @@ def patch_gamedata(loader):
     if not _patching_allowed():
         return 0
     try:
-        patch = _cache.read("gamedata")
+        patch = _applicable_patch("gamedata", "gamedata")
         if not patch:
             return 0
         applied = gamedata.apply_patch(loader, patch)
@@ -259,6 +308,17 @@ def download_pack(lang, on_progress=None):
     return packs.download(lang, BASE_URL, entry, on_progress=on_progress)
 
 
+def _wanted(cache_name, entry, force):
+    """Whether sync() should fetch the patch behind a manifest entry now."""
+    if not entry:
+        return False
+    if _cache.is_quarantined(cache_name, entry["revision"]):
+        _log.warning("[remote] %s revision %s killed a launch — not fetching it "
+                     "again", cache_name, entry["revision"])
+        return False
+    return force or _cache.revision(cache_name) != entry["revision"]
+
+
 def sync(force=False):
     """Fetch whatever is stale. Blocking — call from a worker thread.
 
@@ -282,7 +342,7 @@ def sync(force=False):
     for lang in packs.BUNDLED_LANGS:
         entry = entries.get(f"lang.{lang}")
         cache_name = f"lang_{lang}"
-        if not entry or (not force and _cache.revision(cache_name) == entry["revision"]):
+        if not _wanted(cache_name, entry, force):
             continue
         payload = _http.fetch_json(BASE_URL + entry["path"], max_bytes=PATCH_MAX_BYTES)
         if isinstance(payload, dict):
@@ -307,18 +367,23 @@ def sync(force=False):
         packs.ensure_font(lang, BASE_URL, entry)
 
     entry = entries.get("gamedata")
-    if entry and (force or _cache.revision("gamedata") != entry["revision"]):
+    if _wanted("gamedata", entry, force):
         payload = _http.fetch_json(BASE_URL + entry["path"], max_bytes=PATCH_MAX_BYTES)
         if isinstance(payload, dict):
             # Validate before caching, not just before applying: a patch that
-            # cannot survive validation should never occupy the cache slot that
-            # would otherwise hold a good one.
+            # cannot survive validation never occupies the cache slot.
             accepted, _rejected = gamedata.validate(payload)
             if accepted:
                 _cache.write("gamedata", payload, revision=entry["revision"])
                 refreshed.append("gamedata")
             else:
-                _log.warning("[remote] balance patch rejected wholesale — not cached")
+                # Nothing usable at this revision — a broken publish, or an
+                # empty one that withdraws the previous patch. The older cached
+                # revision no longer matches the manifest and would not apply
+                # anyway; dropping it keeps the slot honest.
+                _cache.discard("gamedata")
+                _log.warning("[remote] balance patch has no usable fields — "
+                             "nothing cached")
 
     if refreshed:
         _log.info("[remote] updated %s — applies on next launch", ", ".join(refreshed))

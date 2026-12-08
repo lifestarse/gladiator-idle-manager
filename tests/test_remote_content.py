@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Tests for the remote content overlay.
 
 The overlay's entire value depends on one property: a bad patch must be
@@ -18,13 +18,21 @@ from game.remote_content import _cache, _manifest, gamedata, languages
 
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
-    """Point Path.home() at a scratch dir and reset the module memo."""
+    """Point Path.home() at a scratch dir, reset the module memo and act as
+    the app (which arms patching) unless a test says otherwise."""
     import pathlib
     import game.remote_content as rc
     monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(rc, "_enabled", None)
+    monkeypatch.setattr(rc, "_armed", True)
     yield tmp_path
     monkeypatch.setattr(rc, "_enabled", None)
+
+
+def _publish(entries):
+    """Cache a manifest publishing these entries, as sync() would have."""
+    import game.remote_content as rc
+    _cache.write(rc.MANIFEST_CACHE, {"schema": _manifest.SCHEMA, "entries": entries})
 
 
 BUNDLED = {
@@ -224,8 +232,10 @@ def test_expedition_patch_survives_load_all():
     from game.data_loader import data_loader
 
     patched_duration = 4242
+    _publish({"gamedata": {"path": "balance.v1.json", "revision": 1}})
     _cache.write("gamedata",
-                 {"expeditions": {"dark_tunnels": {"duration": patched_duration}}})
+                 {"expeditions": {"dark_tunnels": {"duration": patched_duration}}},
+                 revision=1)
     try:
         data_loader._loaded = False
         data_loader.load_all()
@@ -330,6 +340,7 @@ def test_patching_is_inert_when_nothing_is_cached(isolated_home):
 
 def test_a_cached_patch_is_applied():
     import game.remote_content as rc
+    _publish({"lang.uk": {"path": "uk.v2.json", "revision": 2}})
     _cache.write("lang_uk", {"plain": "Кузня майстра"}, revision=2)
     data = json.loads(json.dumps(BUNDLED))
     assert rc.patch_language("uk", data) == 1
@@ -606,3 +617,250 @@ def test_save_snapshot_writes_the_requested_language(tmp_path, monkeypatch):
     loc.set_language("uk")  # pack absent -> active falls back to en
     engine = GameEngine(save_path=str(tmp_path / "save.json"))
     assert engine._build_save_data()["language"] == "uk"
+
+
+# ------------------------------------------- cached patches vs the manifest
+
+BALANCE = {"weapons": {"rusty_blade": {"cost": 1}}}
+
+
+def _balance_loader():
+    class FakeLoader:
+        _weapons = [{"id": "rusty_blade", "cost": 100}]
+    return FakeLoader()
+
+
+def _serve(monkeypatch, documents):
+    """Stand in for the content host: {path relative to BASE_URL: document}."""
+    import game.remote_content as rc
+    fetched = []
+
+    def fetch_json(url, **_kwargs):
+        name = url[len(rc.BASE_URL):]
+        fetched.append(name)
+        return documents.get(name)
+
+    monkeypatch.setattr(rc._net, "is_online", lambda: True)
+    monkeypatch.setattr(rc._http, "fetch_json", fetch_json)
+    return fetched
+
+
+def test_cached_balance_patch_applies_while_the_manifest_backs_it():
+    import game.remote_content as rc
+    _publish({"gamedata": {"path": "balance.v2.json", "revision": 2}})
+    _cache.write("gamedata", BALANCE, revision=2)
+    loader = _balance_loader()
+    assert rc.patch_gamedata(loader) == 1
+    assert loader._weapons[0]["cost"] == 1
+
+
+@pytest.mark.parametrize("entries", [
+    {},
+    {"gamedata": {"path": "balance.v2.json", "revision": 2, "max_app": "0.0.1"}},
+    {"gamedata": {"path": "balance.v3.json", "revision": 3}},
+], ids=["withdrawn", "past-max-app", "superseded"])
+def test_cached_balance_patch_is_dropped_once_the_manifest_stops_backing_it(entries):
+    """min_app/max_app and withdrawal live in the manifest; a patch cached
+    under an older manifest must not outlive them across an APK update."""
+    import game.remote_content as rc
+    _publish(entries)
+    _cache.write("gamedata", BALANCE, revision=2)
+    loader = _balance_loader()
+    assert rc.patch_gamedata(loader) == 0
+    assert loader._weapons[0]["cost"] == 100
+    assert _cache.read("gamedata") is None
+
+
+def test_an_empty_balance_revision_withdraws_the_cached_patch(monkeypatch):
+    import game.remote_content as rc
+    _cache.write("gamedata", BALANCE, revision=2)
+    _serve(monkeypatch, {
+        "manifest.json": {"schema": _manifest.SCHEMA, "entries": {
+            "gamedata": {"path": "balance.v3.json", "revision": 3}}},
+        "balance.v3.json": {},
+    })
+    assert rc.sync() == []
+    assert _cache.read("gamedata") is None
+
+
+def test_a_revision_that_killed_a_launch_is_not_fetched_again(monkeypatch):
+    """Safe-mode must not re-download the patch it just threw away, or every
+    other launch crashes until a new revision is published."""
+    import game.remote_content as rc
+    manifest = {"schema": _manifest.SCHEMA, "entries": {
+        "gamedata": {"path": "balance.v3.json", "revision": 3}}}
+    _publish(manifest["entries"])
+    _cache.write("gamedata", BALANCE, revision=3)
+    _cache.mark_applying()                      # the launch under rev 3 died
+
+    assert rc.patch_gamedata(_balance_loader()) == 0     # safe-mode launch
+    fetched = _serve(monkeypatch, {"manifest.json": manifest,
+                                   "balance.v3.json": BALANCE})
+    assert rc.sync() == []
+    assert "balance.v3.json" not in fetched
+    assert _cache.read("gamedata") is None
+
+    # A new revision is a new patch and is fetched as usual.
+    manifest["entries"]["gamedata"] = {"path": "balance.v4.json", "revision": 4}
+    _serve(monkeypatch, {"manifest.json": manifest, "balance.v4.json": BALANCE})
+    assert rc.sync(force=True) == ["gamedata"]
+    assert _cache.revision("gamedata") == 4
+
+
+def test_a_manifest_stamped_in_the_future_is_stale(monkeypatch):
+    """Clock moved forward while caching, then back: the cache must not stay
+    'fresh' until real time catches up with the stamp."""
+    import time as _time
+    import game.remote_content as rc
+    real_now = _time.time()
+    month = 30 * 24 * 3600
+    monkeypatch.setattr(_cache.time, "time", lambda: real_now + month)
+    _publish({"lang.uk": {"path": "uk.v1.json", "revision": 1}})
+    monkeypatch.setattr(_cache.time, "time", lambda: real_now)
+    assert _cache.read(rc.MANIFEST_CACHE, ttl_s=rc.MANIFEST_TTL_S) is None
+    assert _cache.read(rc.MANIFEST_CACHE) is not None
+
+
+# ------------------------------------------------- headless importers
+
+def test_an_unarmed_process_never_applies_or_raises_the_marker(monkeypatch):
+    """Tests and scripts/* import game.localization without being the app;
+    a marker they raise is never cleared and costs the next real launch its
+    cache."""
+    import game.remote_content as rc
+    monkeypatch.setattr(rc, "_armed", False)
+    _publish({"lang.uk": {"path": "uk.v2.json", "revision": 2}})
+    _cache.write("lang_uk", {"plain": "Кузня майстра"}, revision=2)
+    data = json.loads(json.dumps(BUNDLED))
+    assert rc.patch_language("uk", data) == 0
+    assert data == BUNDLED
+    assert not _cache.crashed_while_patched()
+
+
+def test_loading_languages_leaves_nothing_in_home(isolated_home, monkeypatch):
+    import game.localization as loc
+    import game.remote_content as rc
+    from game.remote_content import packs
+    monkeypatch.setattr(rc, "_armed", False)
+    saved = dict(loc._LANG_DATA)
+    try:
+        loc.load_languages(force=True)
+    finally:
+        loc._LANG_DATA.clear()
+        loc._LANG_DATA.update(saved)
+    assert not (isolated_home / packs.PACKS_DIRNAME).exists()
+
+
+# ------------------------------------------------- integer balance fields
+
+def test_balance_rejects_a_fraction_in_an_integer_field():
+    """tier 2.5 passes a range check and files the enemy under a pool nothing
+    reads; cost_shard_tier 2.0 looks up a shard bucket that does not exist."""
+    accepted, rejected = gamedata.validate({
+        "enemies": {"pit_rat": {"tier": 2.5}},
+        "enchantments": {"burn": {"cost_shard_tier": 2.0, "dot_pct": 0.5,
+                                  "dot_turns": 3}},
+        "expeditions": {"e1": {"danger": 1}},
+    })
+    assert "whole number" in rejected["enemies.pit_rat.tier"]
+    assert "enchantments.burn.cost_shard_tier" in rejected
+    assert accepted == {"enchantments": {"burn": {"dot_pct": 0.5, "dot_turns": 3}},
+                        "expeditions": {"e1": {"danger": 1}}}
+
+
+def test_whitelist_types_match_the_real_data():
+    """Integer bounds declare an integer field; the shipped data must agree."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    for section, (fname, top_key, fields) in gamedata.PATCHABLE.items():
+        with open(root / "data" / fname, encoding="utf-8") as handle:
+            node = json.load(handle)[top_key]
+        for entry_id, entry in gamedata._entries_of(node):
+            for field in fields:
+                if field in entry and gamedata.is_integer_field(fields, field):
+                    value = entry[field]
+                    assert isinstance(value, int) and not isinstance(value, bool), \
+                        f"{section}.{entry_id}.{field} = {value!r} is not an integer"
+
+
+# ------------------------------------------------- pack updates
+
+def test_a_failed_update_keeps_the_installed_revision(isolated_home, monkeypatch):
+    """A full disk during an update must not delete the language in use."""
+    from game.remote_content import packs
+    assert packs.install("uk", _pack_payload(), revision=1)
+    directory = isolated_home / packs.PACKS_DIRNAME
+    names = ("uk.json", "data_uk.json")
+    before = {name: (directory / name).read_bytes() for name in names}
+
+    real_stage = packs._stage
+
+    def stage(path, payload):
+        if path.name == "uk.json":
+            raise OSError(28, "No space left on device")
+        return real_stage(path, payload)
+
+    monkeypatch.setattr(packs, "_stage", stage)
+    update = _pack_payload()
+    update["data"] = {"enchantments": {"burn": {"name": "Опік v2"}}}
+    assert packs.install("uk", update, revision=2) is False
+    assert {name: (directory / name).read_bytes() for name in names} == before
+    assert packs.installed_revision("uk") == 1
+    assert not list(directory.glob("*" + packs.TMP_SUFFIX))
+
+
+def test_downloads_of_one_language_do_not_overlap(isolated_home, monkeypatch):
+    """The picker and the background sync may update the same pack at once;
+    their installs share staging files and must take turns."""
+    import threading
+    import time as _time
+    from game.remote_content import packs
+    monkeypatch.setattr(packs._net, "is_online", lambda: True)
+    guard = threading.Lock()
+    inside, peak = [0], [0]
+    first_in, release = threading.Event(), threading.Event()
+
+    def fetch_json(url, **_kwargs):
+        with guard:
+            inside[0] += 1
+            peak[0] = max(peak[0], inside[0])
+        first_in.set()
+        release.wait(5)
+        with guard:
+            inside[0] -= 1
+        return _pack_payload()
+
+    monkeypatch.setattr(packs._http, "fetch_json", fetch_json)
+    entry = {"path": "packs/uk.v2.json", "revision": 2}
+    results = []
+    threads = [threading.Thread(
+        target=lambda: results.append(packs.download("uk", "https://x/", entry)))
+        for _ in range(2)]
+    threads[0].start()
+    assert first_in.wait(5)
+    threads[1].start()
+    _time.sleep(0.2)          # room for the second download to overlap, if it could
+    release.set()
+    for thread in threads:
+        thread.join(5)
+    assert results == [True, True]
+    assert peak[0] == 1
+
+
+def test_force_reload_keeps_bundled_english_over_a_pack(isolated_home):
+    """force=True re-reads every directory; the bundled file must still win."""
+    import game.localization as loc
+    from game.remote_content import packs
+    directory = isolated_home / packs.PACKS_DIRNAME
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "en.json").write_text('{"plain": "hijacked"}', encoding="utf-8")
+    with open(packs.bundled_dir() + "/en.json", encoding="utf-8") as handle:
+        bundled = json.load(handle)
+    saved = dict(loc._LANG_DATA)
+    try:
+        loc._LANG_DATA.clear()
+        loc.load_languages(force=True)
+        assert loc._LANG_DATA["en"] == bundled
+    finally:
+        loc._LANG_DATA.clear()
+        loc._LANG_DATA.update(saved)

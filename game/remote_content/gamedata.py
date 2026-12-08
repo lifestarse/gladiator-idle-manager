@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Validate and apply a remote balance patch.
 
 Text is forgiving — a bad string is ugly. Numbers are not: a mistyped cost can
@@ -17,6 +17,9 @@ Three constraints, all enforced here:
 * Every value must be a number inside its declared range. The ranges are the
   point: they are what turns "someone fat-fingered a zero" from an economy
   reset into a rejected key.
+* A field declared with integer bounds takes integers only. Tiers, levels,
+  shard tiers and turn counts are dictionary keys and counters: a tier of 2.5
+  passes any range check and then files the enemy under a pool nothing reads.
 
 Descriptive text is NOT patchable here even though it lives in these files —
 it goes through data/languages/data_XX.json and the language pipeline, which
@@ -32,6 +35,10 @@ _log = logging.getLogger(__name__)
 #
 # Ranges are generous enough for real rebalancing and tight enough that a typo
 # lands outside them. They are bounds on sanity, not on design.
+#
+# The type of the bounds is the type of the field: (1, 5) declares an integer
+# field, (0.0, 1.0) a fractional one. test_whitelist_types_match_the_real_data
+# holds this against the shipped files.
 PATCHABLE = {
     "weapons": ("weapons.json", "items", {
         "cost": (0, 10_000_000),
@@ -143,9 +150,17 @@ def _reject_reason(field, value, fields_spec):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return f"must be a number, got {type(value).__name__}"
     low, high = fields_spec[field]
+    if is_integer_field(fields_spec, field) and not isinstance(value, int):
+        return f"must be a whole number, got {value!r}"
     if not low <= value <= high:
         return f"{value} outside allowed range [{low}, {high}]"
     return None
+
+
+def is_integer_field(fields_spec, field):
+    """True when the field's declared bounds are integers (see PATCHABLE)."""
+    low, high = fields_spec[field]
+    return isinstance(low, int) and isinstance(high, int)
 
 
 def _entries_of(node):
