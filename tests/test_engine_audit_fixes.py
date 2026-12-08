@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Regression tests for the 2026-12 engine audit fixes (engine#0..#10 and
 related findings): save write serialization, phantom battle results,
 permadeath across reloads, transient state on load, healing charges,
@@ -10,7 +10,7 @@ import threading
 
 import pytest
 
-from game.constants import FATIGUE_MAX, STARTING_GOLD
+from game.constants import FATIGUE_MAX, PLAYER_MAX_LEVEL, STARTING_GOLD
 
 
 def _loaded(engine):
@@ -215,6 +215,7 @@ def test_diamond_shop_quotes_what_purchase_charges(engine):
 def test_battle_end_scripts_run_on_next_tick_not_inside_the_battle(engine):
     from game.scripting import Program, Trigger, Assign, BinOp, Const, GlobalVar
     _loaded(engine)
+    engine.player_level = PLAYER_MAX_LEVEL  # scripts are level-gated
     engine.scripts.programs.clear()
     engine.scripts.add_program(Program(
         name="count", trigger=Trigger.ON_BATTLE_END,
@@ -234,6 +235,7 @@ def test_battle_started_by_on_battle_end_script_does_not_requeue(engine):
     self-sustaining chain of one battle per idle_tick."""
     from game.scripting import templates
     _loaded(engine)
+    engine.player_level = PLAYER_MAX_LEVEL  # scripts are level-gated
     engine.scripts.programs.clear()
     prog = templates._t_farm_to_500k()
     prog.enabled = True

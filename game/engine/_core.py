@@ -1,4 +1,4 @@
-# Build: 24
+# Build: 25
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -165,6 +165,9 @@ class GameEngine(
         # Fighters that took their scripted rest since the last battle ended
         # (see rest_fighter). Weak: a fired / dead fighter must not linger.
         self._rested_since_battle = weakref.WeakSet()
+        # Seconds since an arena battle last ran or ended — drives the
+        # out-of-battle rest in idle_tick (_idle_rest). Transient.
+        self._idle_rest_elapsed = 0.0
 
         # Battle manager
         self.battle_mgr = BattleManager(self)

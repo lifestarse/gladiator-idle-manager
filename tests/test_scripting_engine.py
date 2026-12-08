@@ -1,13 +1,26 @@
-# Build: 2
+# Build: 3
 """Engine integration tests: scripts manager wired into GameEngine.
 
 These touch the real engine (via the `engine` fixture which uses tmp_save_path),
 exercising battle_end + idle_tick triggers and save/load round-trip.
 """
+import pytest
+
+from game.constants import PLAYER_MAX_LEVEL
 from game.scripting import (
     Program, Trigger, Action, Assign, BinOp, Const, GlobalVar,
     ForEach, FighterField, LocalVar, If,
 )
+
+
+
+@pytest.fixture
+def engine(engine):
+    """Script triggers are level-gated (FEATURE_UNLOCKS["scripts"]); the gate
+    itself is covered in test_feature_gates_runtime.py. Here the triggers run
+    on an account where scripts are open."""
+    engine.player_level = PLAYER_MAX_LEVEL
+    return engine
 
 
 def test_engine_has_scripts_manager(engine):

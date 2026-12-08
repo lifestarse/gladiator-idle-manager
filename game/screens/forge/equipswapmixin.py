@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """ForgeScreen _EquipSwapMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 
@@ -56,23 +56,15 @@ class _EquipSwapMixin:
         slot_def = SLOTS.get(slot)
         # Upgradable items: IMPROVE button (any equipment slot)
         if slot_def is not None:
-            improve_btn = MinimalButton(
-                text=t("improve_btn"), font_size=11,
-                btn_color=ACCENT_BLUE, text_color=TEXT_PRIMARY,
-                size_hint_y=None, height=dp(46),
-            )
-            improve_btn.bind(on_press=lambda *a: self._show_item_upgrade(item, f))
-            grid.add_widget(improve_btn)
+            self._add_gated_forge_button(
+                grid, "forge_upgrade", t("improve_btn"), ACCENT_BLUE,
+                lambda: self._show_item_upgrade(item, f))
 
         # Enchant button — slot registry decides eligibility
         if slot_def is not None and slot_def.can_enchant:
-            enchant_btn = MinimalButton(
-                text=t("tab_enchant"), font_size=11,
-                btn_color=ACCENT_PURPLE, text_color=TEXT_PRIMARY,
-                size_hint_y=None, height=dp(46),
-            )
-            enchant_btn.bind(on_press=lambda *a: self._show_enchant_view(item))
-            grid.add_widget(enchant_btn)
+            self._add_gated_forge_button(
+                grid, "forge_enchant", t("tab_enchant"), ACCENT_PURPLE,
+                lambda: self._show_enchant_view(item))
 
     def _unequip_to_inventory(self, owner, slot):
         """Unequip `owner`'s `slot` and open the removed item's detail."""

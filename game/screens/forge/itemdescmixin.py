@@ -1,9 +1,38 @@
-# Build: 7
+# Build: 8
 """_ItemDescMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
 
 
 class _ItemDescMixin:
+    def _add_gated_forge_button(self, grid, feature, text, btn_color, on_open):
+        """Add an IMPROVE / Enchant entry button behind a FEATURE_UNLOCKS gate.
+
+        Locked, it stays visible and tappable (muted, labelled with the
+        unlock level) and the tap explains the lock — the same contract as
+        the gated nav tabs. The gate is re-checked at tap time, and the
+        engine action refuses on its own too, so a stale view cannot bypass it.
+        """
+        engine = App.get_running_app().engine
+        if engine.is_unlocked(feature):
+            label, color, text_color = text, btn_color, TEXT_PRIMARY
+        else:
+            label = f"{text} ({t('locked_lv', n=engine.unlock_level_for(feature))})"
+            color, text_color = BTN_DISABLED, TEXT_MUTED
+        btn = MinimalButton(
+            text=label, font_size=11,
+            btn_color=color, text_color=text_color,
+            size_hint_y=None, height=dp(46),
+        )
+
+        def _press(*_a):
+            locked = engine.feature_lock_result(feature)
+            if locked is not None:
+                App.get_running_app().show_toast(locked.message)
+                return
+            on_open()
+        btn.bind(on_press=_press)
+        grid.add_widget(btn)
+
     @staticmethod
     def _resolve_inv_idx(engine, item):
         """Fresh inventory index of `item` by identity, or -1 if it left
@@ -228,21 +257,13 @@ class _ItemDescMixin:
 
         # Upgradable items: IMPROVE button (any equipment slot is upgradable)
         if slot_def is not None:
-            improve_btn = MinimalButton(
-                text=t("improve_btn"), font_size=11,
-                btn_color=ACCENT_BLUE, text_color=TEXT_PRIMARY,
-                size_hint_y=None, height=dp(46),
-            )
-            improve_btn.bind(on_press=lambda *a: self._show_item_upgrade(item))
-            grid.add_widget(improve_btn)
+            self._add_gated_forge_button(
+                grid, "forge_upgrade", t("improve_btn"), ACCENT_BLUE,
+                lambda: self._show_item_upgrade(item))
 
         # Enchant button (per slot registry)
         if slot_def is not None and slot_def.can_enchant:
-            enchant_btn = MinimalButton(
-                text=t("tab_enchant"), font_size=11,
-                btn_color=ACCENT_PURPLE, text_color=TEXT_PRIMARY,
-                size_hint_y=None, height=dp(46),
-            )
-            enchant_btn.bind(on_press=lambda *a: self._show_enchant_view(item))
-            grid.add_widget(enchant_btn)
+            self._add_gated_forge_button(
+                grid, "forge_enchant", t("tab_enchant"), ACCENT_PURPLE,
+                lambda: self._show_enchant_view(item))
 

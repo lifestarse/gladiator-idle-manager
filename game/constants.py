@@ -1,4 +1,4 @@
-# Build: 23
+# Build: 24
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -94,6 +94,12 @@ STAMINA_DRAIN_PER_BATTLE = 10
 FATIGUE_GAIN_PER_BATTLE = 10
 STAMINA_RECOVERY_PER_REST = 20
 FATIGUE_RECOVERY_PER_REST = 20
+# Out-of-battle rest: with no arena battle running or ending for this many
+# seconds, every fighter gets one rest step (same amounts as a skipped battle,
+# but no injury auto-heal progress). Without it recovery only ever came from
+# OTHER fighters' battles, so a squad that fought together — and therefore
+# tired together — hit fatigue 100 at once and could never fight again.
+IDLE_REST_INTERVAL_SEC = 30
 
 # --- Auto-heal injuries ---
 # Number of skipped battles required to auto-heal an injury by severity.

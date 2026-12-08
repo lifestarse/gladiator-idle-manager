@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _ForgeMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -110,6 +110,9 @@ class _ForgeMixin:
 
     def upgrade_item(self, item_dict):
         """Upgrade any equipment item by +1. Returns Result."""
+        locked = self.feature_lock_result("forge_upgrade")
+        if locked is not None:
+            return locked
         max_lvl = get_max_upgrade(item_dict)
         current = item_dict.get("upgrade_level", 0)
         if current >= max_lvl:
@@ -144,6 +147,9 @@ class _ForgeMixin:
 
     def enchant_weapon(self, weapon_dict, enchantment_id):
         """Apply enchantment to a weapon. Returns Result."""
+        locked = self.feature_lock_result("forge_enchant")
+        if locked is not None:
+            return locked
         ench = _m.ENCHANTMENT_TYPES.get(enchantment_id)
         if not ench:
             return Result(False, t("invalid_enchantment"), "invalid_enchantment")

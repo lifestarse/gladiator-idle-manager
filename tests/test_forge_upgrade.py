@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Forge upgrade + enchant tests.
 
 Covers the previously-untested paths:
@@ -7,7 +7,10 @@ Covers the previously-untested paths:
 - enchant_weapon: gold+shard debit, enchantment key set, counter incremented
 - enchant slot guard (armor can't be enchanted)
 """
+import pytest
+
 from game.engine import GameEngine
+from game.constants import PLAYER_MAX_LEVEL
 import game.models as _m
 
 
@@ -22,6 +25,15 @@ def _common_template(pool, what):
     not turn into a skip."""
     assert pool, f"no {what} wired — data loading is broken"
     return next((it for it in pool if it.get("rarity") == "common"), pool[0])
+
+
+@pytest.fixture
+def engine(engine):
+    """Upgrade/enchant are level-gated (FEATURE_UNLOCKS); the gate itself is
+    covered in test_feature_gates_runtime.py. Here the mechanics run on an
+    account where both are open."""
+    engine.player_level = PLAYER_MAX_LEVEL
+    return engine
 
 
 def _find_weapon_template():
