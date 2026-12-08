@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Shared imports + helpers for game.battle package."""
 import random
 from collections import namedtuple
@@ -6,7 +6,7 @@ from enum import Enum, auto
 from game.models import ENCHANTMENT_TYPES, fmt_num
 from game.constants import (
     DAMAGE_VARIANCE_LOW, DAMAGE_VARIANCE_HIGH, DEFENSE_DIVISOR,
-    BOSS_STUN_IMMUNITY_TURNS,
+    BOSS_STUN_IMMUNITY_TURNS, SKIP_BATTLE_STALEMATE_TURNS,
 )
 from game.localization import t
 

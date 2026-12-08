@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """BattleManager _SupportPhasesMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -36,8 +36,13 @@ class _SupportPhasesMixin:
         # attack-phase award blocks — settle them before announcing gold.
         self._award_unpaid_kills(events)
         s.phase = BattlePhase.VICTORY
-        self.engine.wins += len(s.enemies)
-        self.engine.total_wins += len(s.enemies)
+        # wins / total_wins count BATTLES won — what "Win N battles", the
+        # "wins >= N" tutorial triggers and the every-Nth-win checks read.
+        # Victory == full clear, so the enemy count is this battle's kills,
+        # kept in the separate lifetime counter the TOTAL_KILLS board uses.
+        self.engine.wins += 1
+        self.engine.total_wins += 1
+        self.engine.total_kills += len(s.enemies)
         if s.is_boss_fight:
             self.engine.arena_tier += 1
         for f in s.player_fighters:
@@ -121,6 +126,17 @@ class _SupportPhasesMixin:
 
         events.extend(self._collapse_skill_events(phase_events))
 
+    def _restore_enemy_base_stats(self):
+        """Undo this fight's ATK/DEF modifiers on every enemy. Called on each
+        non-victory exit (defeat, forced defeat, cancel): survivors are the
+        same objects that carry over into revenge, and the next battle
+        snapshots their stats as its base."""
+        s = self.state
+        for enemy in s.enemies:
+            tracker = s.enemy_status.get(id(enemy))
+            if tracker:
+                tracker.restore_stats(enemy)
+
     def _force_defeat_cleanup(self, events):
         """End an overrunning battle as a defeat, with injury/death parity.
 
@@ -152,6 +168,7 @@ class _SupportPhasesMixin:
                                   name=f.name, injury=inj_name),
                     ))
         s.phase = BattlePhase.DEFEAT
+        self._restore_enemy_base_stats()
         events.append(BattleEvent("defeat", message=t("battle_all_down")))
         for f in s.player_fighters:
             if f.alive:

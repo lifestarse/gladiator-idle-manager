@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """GameEngine _PersistenceSnapshotMixin — save-state snapshot assembly."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -33,6 +33,7 @@ class _PersistenceSnapshotMixin:
                 "arena_tier": self.arena_tier,
                 "wins": self.wins,
                 "total_wins": self.total_wins,
+                "total_kills": self.total_kills,
                 "total_deaths": self.total_deaths,
                 # list() copies: same worker-thread-dump race as battle_log
                 # below — a main-thread append during save_async's json.dump

@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Compile data/item_passives.json into COMPILED_PASSIVES.
 
 Policy on bad input: WARN AND DROP, never raise. This runs inside
@@ -134,7 +134,7 @@ def _compile_entry(key, entry, slot_by_item):
     return PassiveSpec(
         key=key, item_id=item_id, kind=kind_def.kind, kind_def=kind_def,
         trigger=trigger, cond=cond, cond_value=float(cond_value),
-        params=params, static_effect=static_effect_for(kind_def, params),
+        params=params, index=index, static_effect=static_effect_for(kind_def, params),
     )
 
 

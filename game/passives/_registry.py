@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Registry of passive-effect KINDS, and the compiled per-item lookup.
 
 A "kind" is a mechanic (`lifesteal_pct`, `thorns_reflect`, ...) declared once,
@@ -69,6 +69,10 @@ class PassiveSpec:
 
     `static_effect` is pre-built at compile time: get_perk_effects is called
     from every stat property, so the hot path must not construct dicts.
+
+    `index` is the `#n` suffix of `key` (compilation and dispatch order,
+    and the slot whose unlock threshold gates the spec). Parsed once by the
+    compiler and stored, because is_unlocked reads it on that same hot path.
     """
     key: str
     item_id: str
@@ -78,13 +82,8 @@ class PassiveSpec:
     cond: str
     cond_value: float
     params: Mapping[str, float]
+    index: int
     static_effect: Optional[Mapping[str, float]] = None
-
-    @property
-    def index(self):
-        """The `#n` suffix — compilation and dispatch order."""
-        _, _, tail = self.key.rpartition(PASSIVE_KEY_SEPARATOR)
-        return int(tail)
 
 
 # kind -> PassiveKind. Populated at import time by the _kinds_* modules.

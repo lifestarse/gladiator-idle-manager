@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """BattleManager _PlayerAttackPhaseMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -113,28 +113,45 @@ class _PlayerAttackPhaseMixin:
             ))
         return True
 
+    def _pa_after_hit(self, s, fighter, target, actual, atk_cache, events):
+        """Everything a landed swing triggers, shared by the main attack and
+        every Frenzy bonus swing: lifesteal, enchantment buildup, then either
+        the kill (gold + on_kill_heal) or the boss's on-hit retaliation
+        (thorns / shield).
+
+        Returns False when this fighter's swing sequence must stop: every
+        enemy is dead, or thorns killed the attacker.
+        """
+        if actual > 0:
+            self._pa_apply_lifesteal(fighter, atk_cache, actual)
+            self._pa_build_enchantment(s, fighter, target, events)
+
+        if target.hp <= 0:
+            # Death first: a corpse doesn't retaliate (no on_boss_hit),
+            # and the kill must be paid before any early exit below.
+            self._pa_award_kill(s, fighter, target, atk_cache, events)
+            self._pa_apply_on_kill_heal(fighter, atk_cache)
+            if not s.any_enemies_alive():
+                return False
+            s.next_alive_enemy()
+            return True
+        return not self._pa_boss_hit_retaliation(s, fighter, target, actual,
+                                                 events)
+
     def _pa_frenzy_attacks(self, s, fighter, ss, atk_mult, atk_cache, events):
         # Frenzy: extra attacks on same or next target
         for _ in range(ss.extra_attacks):
-            target = s.current_enemy
-            if not target or target.hp <= 0:
-                if not s.next_alive_enemy():
-                    break
-                target = s.current_enemy
-            if not target or target.hp <= 0:
+            target = self._pa_acquire_target(s)
+            if not target:
                 break
             ev2, actual2, _ = _resolve_attack(
-                fighter, target, is_boss=s.is_boss_fight,
+                fighter, target,
                 damage_mult=ss.extra_attack_mult * atk_mult,
                 atk_cache=atk_cache)
             events.append(ev2)
-            if actual2 > 0:
-                self._pa_apply_lifesteal(fighter, atk_cache, actual2)
-            if target.hp <= 0:
-                self._pa_award_kill(s, fighter, target, atk_cache, events)
-                if not s.any_enemies_alive():
-                    break
-                s.next_alive_enemy()
+            if not self._pa_after_hit(s, fighter, target, actual2, atk_cache,
+                                      events):
+                break
         ss.extra_attacks = 0
 
     def _player_attack_phase(self, events):
@@ -142,7 +159,7 @@ class _PlayerAttackPhaseMixin:
 
         Returns True if all enemies are dead (victory via combat)."""
         s = self.state
-        for i, fighter in enumerate(s.player_fighters):
+        for fighter in s.player_fighters:
             if not fighter.alive or fighter.hp <= 0:
                 continue
 
@@ -153,25 +170,16 @@ class _PlayerAttackPhaseMixin:
             ss, force_crit, atk_mult = self._pa_attack_modifiers(s, fighter)
             atk_cache = self._fighter_stats(fighter)
             ev, actual, is_crit = _resolve_attack(
-                fighter, target, is_boss=s.is_boss_fight,
+                fighter, target,
                 force_crit=force_crit, damage_mult=atk_mult,
                 atk_cache=atk_cache)
             events.append(ev)
 
-            if actual > 0:
-                self._pa_apply_lifesteal(fighter, atk_cache, actual)
-                self._pa_build_enchantment(s, fighter, target, events)
-
-            if target.hp <= 0:
-                # Death first: a corpse doesn't retaliate (no on_boss_hit),
-                # and the kill must be paid before any early exit below.
-                self._pa_award_kill(s, fighter, target, atk_cache, events)
-                self._pa_apply_on_kill_heal(fighter, atk_cache)
+            if not self._pa_after_hit(s, fighter, target, actual, atk_cache,
+                                      events):
                 if not s.any_enemies_alive():
                     break
-                s.next_alive_enemy()
-            elif self._pa_boss_hit_retaliation(s, fighter, target, actual, events):
-                # Only this fighter falls — the rest of the squad
+                # Thorns felled only this fighter — the rest of the squad
                 # still takes their swings this turn.
                 continue
 

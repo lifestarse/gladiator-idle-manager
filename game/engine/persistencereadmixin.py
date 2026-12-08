@@ -1,4 +1,4 @@
-# Build: 16
+# Build: 17
 """GameEngine _PersistenceReadMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -95,6 +95,9 @@ class _PersistenceReadMixin:
         self.arena_tier = data.get("arena_tier", 1)
         self.wins = data.get("wins", 0)
         self.total_wins = data.get("total_wins", 0)
+        # Saves from before the wins/kills split stored the kill count in
+        # total_wins — carry it over so the TOTAL_KILLS board keeps its score.
+        self.total_kills = data.get("total_kills", self.total_wins)
         self.total_deaths = data.get("total_deaths", 0)
         self.graveyard = data.get("graveyard", [])
         self.expedition_log = data.get("expedition_log", [])

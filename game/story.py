@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """
 Story campaign — narrative chapters with tutorial integrated.
 
@@ -6,6 +6,7 @@ Story unfolds as the player progresses through arena tiers.
 Each chapter has dialogue, a story boss, and unlocks new features.
 Tutorial is woven into Chapter 1.
 """
+from game.achievements_checks import count_alive_fighters, count_relics
 
 # --- Tutorial steps (shown during Chapter 1) ---
 
@@ -95,7 +96,7 @@ def get_pending_tutorial(engine):
             return step
         if trigger.startswith("wins") and engine.wins >= int(trigger.split()[-1]):
             return step
-        if trigger.startswith("fighters") and len([f for f in engine.fighters if f.alive]) >= int(trigger.split()[-1]):
+        if trigger.startswith("fighters") and count_alive_fighters(engine) >= int(trigger.split()[-1]):
             return step
         if trigger.startswith("deaths") and engine.total_deaths >= int(trigger.split()[-1]):
             return step
@@ -118,7 +119,7 @@ STORY_CHAPTERS = [
              "reward": {"diamonds": 25}},
             {"id": "ch1_q2", "name": "Brothers in Arms",
              "desc": "Have 2 fighters alive",
-             "check": lambda e: len([f for f in e.fighters if f.alive]) >= 2,
+             "check": lambda e: count_alive_fighters(e) >= 2,
              "reward": {"shards": {1: 5}}},
             {"id": "ch1_q3", "name": "Armed",
              "desc": "Equip any weapon",
@@ -147,7 +148,7 @@ STORY_CHAPTERS = [
              "reward": {"shards": {1: 10}}},
             {"id": "ch2_q3", "name": "War Band",
              "desc": "Have 4 fighters alive",
-             "check": lambda e: len([f for f in e.fighters if f.alive]) >= 4,
+             "check": lambda e: count_alive_fighters(e) >= 4,
              "reward": {"diamonds": 50}},
             {"id": "ch2_q4", "name": "Armored",
              "desc": "Equip armor on any fighter",
@@ -175,9 +176,7 @@ STORY_CHAPTERS = [
              "reward": {"diamonds": 75}},
             {"id": "ch3_q4", "name": "Relic Found",
              "desc": "Own 1 relic",
-             "check": lambda e: any(
-                 f.equipment.get("relic") for f in e.fighters) or
-                 any(i.get("slot") == "relic" for i in e.inventory),
+             "check": lambda e: count_relics(e) >= 1,
              "reward": {"shards": {3: 5}}},
         ],
     },
@@ -198,10 +197,7 @@ STORY_CHAPTERS = [
              "reward": {"diamonds": 100}},
             {"id": "ch4_q4", "name": "Collector",
              "desc": "Own 3 relics",
-             "check": lambda e: (
-                 sum(1 for f in e.fighters if f.equipment.get("relic")) +
-                 sum(1 for i in e.inventory if i.get("slot") == "relic")
-             ) >= 3,
+             "check": lambda e: count_relics(e) >= 3,
              "reward": {"shards": {4: 5}}},
         ],
     },
@@ -210,7 +206,7 @@ STORY_CHAPTERS = [
         "quests": [
             {"id": "ch5_q1", "name": "Legion",
              "desc": "Have 8 fighters alive",
-             "check": lambda e: len([f for f in e.fighters if f.alive]) >= 8,
+             "check": lambda e: count_alive_fighters(e) >= 8,
              "reward": {"diamonds": 125}},
             {"id": "ch5_q2", "name": "Warlord",
              "desc": "Reach arena tier 25",

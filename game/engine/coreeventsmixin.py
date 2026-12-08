@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """GameEngine _CoreEventsMixin — battle-end subscriptions, event log, leaderboards."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -85,9 +85,9 @@ class _CoreEventsMixin:
         from game.leaderboard import leaderboard_manager
         leaderboard_manager.submit_all(
             best_tier=max(self.best_record_tier, self.arena_tier),
-            # Lifetime kills, not self.wins — wins is the per-run counter
-            # (reset on roguelike reset), which turned the TOTAL_KILLS
-            # board into "best single run".
-            total_kills=self.total_wins,
+            # Lifetime kills, not the per-run counters (reset on roguelike
+            # reset), which turned the TOTAL_KILLS board into "best single
+            # run". total_wins counts battles, not kills.
+            total_kills=self.total_kills,
             strongest_gladiator_kills=self.best_record_kills,
         )
