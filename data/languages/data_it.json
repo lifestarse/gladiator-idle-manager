@@ -648,7 +648,7 @@
           "name": "Tagliagola"
         },
         "assa_vanish": {
-          "description": "Resiste al 40% degli effetti di stato. Catene, veleni, maledizioni: nessuno può contenere una vera ombra.",
+          "description": "Resiste al 40% degli effetti dei boss. Catene, veleni, maledizioni: nessuno può contenere una vera ombra.",
           "name": "Svanire"
         }
       }
@@ -738,7 +738,7 @@
           "name": "Triage"
         },
         "med_venom_knowledge": {
-          "description": "Resiste al 35% degli effetti di stato. Il medicus ha ingoiato ogni veleno a piccole dosi.",
+          "description": "Resiste al 35% degli effetti dei boss. Il medicus ha ingoiato ogni veleno a piccole dosi.",
           "name": "Conoscenza del veleno"
         }
       }
@@ -800,7 +800,7 @@
       },
       "perks": {
         "ret_crippling_snare": {
-          "description": "Resiste al 35% degli effetti di stato e riduce la schivata nemica del 10%. La rete lega più della carne.",
+          "description": "Resiste al 35% degli effetti dei boss e riduce la schivata nemica del 10%. La rete lega più della carne.",
           "name": "Rullante paralizzante"
         },
         "ret_crowd_favorite": {
@@ -861,7 +861,7 @@
           "name": "Corpo in ferro"
         },
         "tank_last_stand": {
-          "description": "Resiste al 50% degli effetti di stato. Il veleno rallenta ma non si ferma. Il fuoco brucia ma non cade.",
+          "description": "Resiste al 50% degli effetti dei boss. Il veleno rallenta ma non si ferma. Il fuoco brucia ma non cade.",
           "name": "L'ultima resistenza"
         },
         "tank_retribution": {

@@ -648,7 +648,7 @@
           "name": "Coupe-gorge"
         },
         "assa_vanish": {
-          "description": "Résiste à 40% des effets de statut. Chaînes, poisons, malédictions : aucun ne peut contenir une véritable ombre.",
+          "description": "Résiste à 40% des effets de boss. Chaînes, poisons, malédictions : aucun ne peut contenir une véritable ombre.",
           "name": "Disparaître"
         }
       }
@@ -738,7 +738,7 @@
           "name": "Triage"
         },
         "med_venom_knowledge": {
-          "description": "Résiste à 35% des effets de statut. Le Medicus a avalé chaque poison à petites doses.",
+          "description": "Résiste à 35% des effets de boss. Le Medicus a avalé chaque poison à petites doses.",
           "name": "Connaissance du venin"
         }
       }
@@ -800,7 +800,7 @@
       },
       "perks": {
         "ret_crippling_snare": {
-          "description": "Résiste à 35 % des effets de statut et réduit l'esquive ennemie de 10 %. Le filet lie plus que la chair.",
+          "description": "Résiste à 35 % des effets de boss et réduit l'esquive ennemie de 10 %. Le filet lie plus que la chair.",
           "name": "Piège paralysant"
         },
         "ret_crowd_favorite": {
@@ -861,7 +861,7 @@
           "name": "Corps de fer"
         },
         "tank_last_stand": {
-          "description": "Résiste à 50% des effets de statut. Le poison ralentit mais ne s'arrête pas. Le feu brûle mais ne tombe pas.",
+          "description": "Résiste à 50% des effets de boss. Le poison ralentit mais ne s'arrête pas. Le feu brûle mais ne tombe pas.",
           "name": "Dernier combat"
         },
         "tank_retribution": {

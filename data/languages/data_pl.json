@@ -648,7 +648,7 @@
           "name": "Podcinacz gardła"
         },
         "assa_vanish": {
-          "description": "Odporny na 40% efektów statusu. Łańcuchy, trucizny, klątwy – nikt nie jest w stanie utrzymać prawdziwego cienia.",
+          "description": "Odporny na 40% efektów bossów. Łańcuchy, trucizny, klątwy – nikt nie jest w stanie utrzymać prawdziwego cienia.",
           "name": "Zniknij"
         }
       }
@@ -738,7 +738,7 @@
           "name": "Segregacja"
         },
         "med_venom_knowledge": {
-          "description": "Odporny na 35% efektów statusu. Medicus połknął każdą truciznę w małych dawkach.",
+          "description": "Odporny na 35% efektów bossów. Medicus połknął każdą truciznę w małych dawkach.",
           "name": "Wiedza o Jadzie"
         }
       }
@@ -800,7 +800,7 @@
       },
       "perks": {
         "ret_crippling_snare": {
-          "description": "Odporny na 35% efektów statusu i zmniejsza unik wroga o 10%. Sieć wiąże więcej niż ciało.",
+          "description": "Odporny na 35% efektów bossów i zmniejsza unik wroga o 10%. Sieć wiąże więcej niż ciało.",
           "name": "Wyniszczające Sidła"
         },
         "ret_crowd_favorite": {
@@ -861,7 +861,7 @@
           "name": "Żelazne Ciało"
         },
         "tank_last_stand": {
-          "description": "Odporny na 50% efektów statusu. Trucizna zwalnia, ale się nie zatrzymuje. Ogień płonie, ale nie spada.",
+          "description": "Odporny na 50% efektów bossów. Trucizna zwalnia, ale się nie zatrzymuje. Ogień płonie, ale nie spada.",
           "name": "Ostatni bastion"
         },
         "tank_retribution": {

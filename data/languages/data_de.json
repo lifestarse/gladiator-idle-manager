@@ -648,7 +648,7 @@
           "name": "Halsschneider"
         },
         "assa_vanish": {
-          "description": "Widersteht 40 % der Statuseffekte. Ketten, Gifte, Flüche – niemand kann einen wahren Schatten halten.",
+          "description": "Widersteht 40 % der Boss-Effekte. Ketten, Gifte, Flüche – niemand kann einen wahren Schatten halten.",
           "name": "Verschwinden"
         }
       }
@@ -738,7 +738,7 @@
           "name": "Triage"
         },
         "med_venom_knowledge": {
-          "description": "Widersteht 35 % der Statuseffekte. Der Medicus hat jedes Gift in kleinen Dosen geschluckt.",
+          "description": "Widersteht 35 % der Boss-Effekte. Der Medicus hat jedes Gift in kleinen Dosen geschluckt.",
           "name": "Giftwissen"
         }
       }
@@ -800,7 +800,7 @@
       },
       "perks": {
         "ret_crippling_snare": {
-          "description": "Widersteht 35 % der Statuseffekte und reduziert das Ausweichen des Feindes um 10 %. Das Netz bindet mehr als Fleisch.",
+          "description": "Widersteht 35 % der Boss-Effekte und reduziert das Ausweichen des Feindes um 10 %. Das Netz bindet mehr als Fleisch.",
           "name": "Verkrüppelnde Schlinge"
         },
         "ret_crowd_favorite": {
@@ -861,7 +861,7 @@
           "name": "Eisenkörper"
         },
         "tank_last_stand": {
-          "description": "Widersteht 50 % der Statuseffekte. Gift verlangsamt sich, hört aber nicht auf. Feuer brennt, fällt aber nicht.",
+          "description": "Widersteht 50 % der Boss-Effekte. Gift verlangsamt sich, hört aber nicht auf. Feuer brennt, fällt aber nicht.",
           "name": "Letzter Stand"
         },
         "tank_retribution": {

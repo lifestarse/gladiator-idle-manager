@@ -648,7 +648,7 @@
           "name": "Cortador de Garganta"
         },
         "assa_vanish": {
-          "description": "Resiste a 40% dos efeitos de status. Correntes, venenos, maldições – ninguém consegue conter uma sombra verdadeira.",
+          "description": "Resiste a 40% dos efeitos de chefe. Correntes, venenos, maldições – ninguém consegue conter uma sombra verdadeira.",
           "name": "Desaparecer"
         }
       }
@@ -738,7 +738,7 @@
           "name": "Triagem"
         },
         "med_venom_knowledge": {
-          "description": "Resiste a 35% dos efeitos de status. O médico engoliu todos os venenos em pequenas doses.",
+          "description": "Resiste a 35% dos efeitos de chefe. O médico engoliu todos os venenos em pequenas doses.",
           "name": "Conhecimento sobre veneno"
         }
       }
@@ -800,7 +800,7 @@
       },
       "perks": {
         "ret_crippling_snare": {
-          "description": "Resiste a 35% dos efeitos de status e reduz a esquiva do inimigo em 10%. A rede prende mais que a carne.",
+          "description": "Resiste a 35% dos efeitos de chefe e reduz a esquiva do inimigo em 10%. A rede prende mais que a carne.",
           "name": "Armadilha Incapacitante"
         },
         "ret_crowd_favorite": {
@@ -861,7 +861,7 @@
           "name": "Corpo de Ferro"
         },
         "tank_last_stand": {
-          "description": "Resiste a 50% dos efeitos de status. O veneno desacelera, mas não para. O fogo queima, mas não cai.",
+          "description": "Resiste a 50% dos efeitos de chefe. O veneno desacelera, mas não para. O fogo queima, mas não cai.",
           "name": "Última resistência"
         },
         "tank_retribution": {

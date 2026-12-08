@@ -191,7 +191,7 @@
         {
           "id": "assa_vanish",
           "name": "Vanish",
-          "description": "Resists 40% of status effects. Chains, poisons, curses -- none can hold a true shadow.",
+          "description": "Resists 40% of boss effects. Chains, poisons, curses -- none can hold a true shadow.",
           "tier": 4,
           "cost": 4,
           "effect": {"type": "status_resist_pct", "value": 0.40},
@@ -291,7 +291,7 @@
         {
           "id": "tank_last_stand",
           "name": "Last Stand",
-          "description": "Resists 50% of status effects. Poison slows but does not stop. Fire burns but does not fell.",
+          "description": "Resists 50% of boss effects. Poison slows but does not stop. Fire burns but does not fell.",
           "tier": 4,
           "cost": 4,
           "effect": {"type": "status_resist_pct", "value": 0.50},
@@ -491,7 +491,7 @@
         {
           "id": "ret_crippling_snare",
           "name": "Crippling Snare",
-          "description": "Resists 35% of status effects and reduces enemy dodge by 10%. The net binds more than flesh.",
+          "description": "Resists 35% of boss effects and reduces enemy dodge by 10%. The net binds more than flesh.",
           "tier": 4,
           "cost": 4,
           "effect": {"type": "status_resist_pct", "value": 0.35, "enemy_dodge_reduction": 0.10},
@@ -573,7 +573,7 @@
         {
           "id": "med_venom_knowledge",
           "name": "Venom Knowledge",
-          "description": "Resists 35% of status effects. The medicus has swallowed every poison in small doses.",
+          "description": "Resists 35% of boss effects. The medicus has swallowed every poison in small doses.",
           "tier": 3,
           "cost": 3,
           "effect": {"type": "status_resist_pct", "value": 0.35},

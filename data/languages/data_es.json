@@ -648,7 +648,7 @@
           "name": "Cortador de garganta"
         },
         "assa_vanish": {
-          "description": "Resiste el 40% de los efectos de estado. Cadenas, venenos, maldiciones... ninguno puede contener una sombra verdadera.",
+          "description": "Resiste el 40% de los efectos de jefe. Cadenas, venenos, maldiciones... ninguno puede contener una sombra verdadera.",
           "name": "Desaparecer"
         }
       }
@@ -738,7 +738,7 @@
           "name": "Triaje"
         },
         "med_venom_knowledge": {
-          "description": "Resiste el 35% de los efectos de estado. El médico ha tragado todos los venenos en pequeñas dosis.",
+          "description": "Resiste el 35% de los efectos de jefe. El médico ha tragado todos los venenos en pequeñas dosis.",
           "name": "Conocimiento del veneno"
         }
       }
@@ -800,7 +800,7 @@
       },
       "perks": {
         "ret_crippling_snare": {
-          "description": "Resiste el 35% de los efectos de estado y reduce la esquiva del enemigo en un 10%. La red une más que la carne.",
+          "description": "Resiste el 35% de los efectos de jefe y reduce la esquiva del enemigo en un 10%. La red une más que la carne.",
           "name": "Lazo paralizante"
         },
         "ret_crowd_favorite": {
@@ -861,7 +861,7 @@
           "name": "Cuerpo de hierro"
         },
         "tank_last_stand": {
-          "description": "Resiste el 50% de los efectos de estado. El veneno se ralentiza pero no se detiene. El fuego arde pero no cae.",
+          "description": "Resiste el 50% de los efectos de jefe. El veneno se ralentiza pero no se detiene. El fuego arde pero no cae.",
           "name": "Última batalla"
         },
         "tank_retribution": {
