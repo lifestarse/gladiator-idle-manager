@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _CombatFlowMixin — driving battles: start, stop, turns, skip."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -69,8 +69,16 @@ class _CombatFlowMixin:
             self._collect_events(events)
             return events
 
+    # battle_next_turn / battle_skip are no-ops without an active battle:
+    # after a battle ends its phase stays VICTORY/DEFEAT, and resolving that
+    # stale state again re-awarded the last battle's XP, kills, log entries
+    # and fatigue (a farm script calling start_arena_battle with nobody
+    # available hit this on every trigger).
+
     def battle_next_turn(self):
         with self.state_lock:
+            if not self.battle_mgr.is_active:
+                return []
             events, result = self.battle_mgr.do_turn()
             self._collect_events(events)
             self._post_battle_check(result)
@@ -78,6 +86,8 @@ class _CombatFlowMixin:
 
     def battle_skip(self):
         with self.state_lock:
+            if not self.battle_mgr.is_active:
+                return []
             events, result = self.battle_mgr.do_full_battle()
             self._collect_events(events)
             self._post_battle_check(result)

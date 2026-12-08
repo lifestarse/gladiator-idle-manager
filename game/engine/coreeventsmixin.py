@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 4
 """GameEngine _CoreEventsMixin — battle-end subscriptions, event log, leaderboards."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -26,6 +26,32 @@ class _CoreEventsMixin:
                 _log.warning("[engine] first-purchase subscriber failed: %s", exc)
 
     def _on_battle_end_scripts(self, result, participants, skipped):
+        # A battle resolved by battle_next_turn / battle_skip only QUEUES its
+        # on_battle_end scripts; idle_tick runs them on the next tick. Run
+        # inline, a script's start_arena_battle resolved a whole nested
+        # battle inside the outer battle's call: the arena then read the
+        # nested battle's phase/gold from battle_mgr.state and showed the
+        # wrong outcome. Several battles between two ticks coalesce into one
+        # on_battle_end run. Direct _emit_battle_end calls still run inline.
+        #
+        # A battle that ends while an on_battle_end run is in progress (a
+        # script's start_arena_battle) must not queue another run: otherwise
+        # every flush starts a battle that re-queues the next flush and the
+        # scripts farm on their own once per idle tick.
+        if self._on_battle_end_running:
+            return
+        if self._battle_resolving:
+            self._battle_end_scripts_pending = True
+            return
+        self._run_battle_end_scripts()
+
+    def _flush_battle_end_scripts(self):
+        """Run the on_battle_end scripts queued by resolved battles."""
+        if self._battle_end_scripts_pending:
+            self._battle_end_scripts_pending = False
+            self._run_battle_end_scripts()
+
+    def _run_battle_end_scripts(self):
         # Re-entrancy guard: a script reacting to on_battle_end can call
         # start_arena_battle, which (via builtins._start_arena_battle's
         # battle_skip) resolves the new battle synchronously and fires
@@ -34,8 +60,10 @@ class _CoreEventsMixin:
         # RecursionError instead of farming one battle per natural Arena tick.
         # With the guard, scripted battles fire-and-forget: the inner battle
         # still resolves (gold/wins/loss recorded), but its on_battle_end
-        # event is swallowed so we don't pile programs on top of each other.
-        if getattr(self, "_on_battle_end_running", False):
+        # event is swallowed (neither run inline nor queued for the next
+        # idle_tick, see _on_battle_end_scripts), so we don't pile programs
+        # on top of each other.
+        if self._on_battle_end_running:
             return
         self._on_battle_end_running = True
         try:

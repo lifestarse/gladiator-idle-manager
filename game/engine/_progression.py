@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _ProgressionMixin — extracted from monolithic engine.py.
 
 Also home to the player account level: XP, level-ups and the feature-unlock
@@ -8,6 +8,9 @@ decides which parts of the game are available at all.
 """
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
+# Lore entries carry the same {"type", "value"} unlock conditions as
+# achievements; one condition compiler serves both.
+from game.achievements_checks import _build_check
 
 
 class _ProgressionMixin:
@@ -101,16 +104,35 @@ class _ProgressionMixin:
         levels = list(self.pending_level_ups)
         self.pending_level_ups = []
         return levels
-    def unlock_lore(self, entry_id):
-        """Unlock a lore entry by id. Returns True if newly unlocked."""
-        if entry_id not in self.lore_unlocked:
-            self.lore_unlocked.append(entry_id)
+
+    def check_lore_unlocks(self):
+        """Unlock every lore entry whose unlock_condition (data/lore.json)
+        the player now meets. Returns the newly unlocked ids.
+
+        Runs ahead of the achievement pass in check_achievements, so the
+        lore_entries_gte achievements see this tick's unlocks. No save
+        here: the caller's state change already schedules one.
+        """
+        newly = []
+        for entry in data_loader.lore:
+            entry_id = entry.get("id")
+            cond = entry.get("unlock_condition")
+            if not entry_id or entry_id in self.lore_unlocked or not isinstance(cond, dict):
+                continue
+            try:
+                met = _build_check(cond)(self)
+            except (AttributeError, TypeError, KeyError, ValueError) as e:
+                _log.warning("Lore unlock check failed [%s]: %s", entry_id, e)
+                continue
+            if met:
+                self.lore_unlocked.append(entry_id)
+                newly.append(entry_id)
+        if newly:
             self._mark_dirty()
-            self.save()
-            return True
-        return False
+        return newly
 
     def check_achievements(self):
+        self.check_lore_unlocks()
         newly = []
         for ach in _ach_module.ACHIEVEMENTS:
             if ach["id"] in self.achievements_unlocked:
@@ -172,7 +194,7 @@ class _ProgressionMixin:
         diamonds = reward.get("diamonds", 0)
         if diamonds:
             self.pending_notifications.append(
-                t("quest_completed", name=quest.get("name", "Quest"), diamonds=diamonds)
+                t("quest_completed", name=quest_display_name(quest), diamonds=diamonds)
             )
         if "diamonds" in reward:
             self.diamonds += reward["diamonds"]

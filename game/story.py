@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """
 Story campaign — narrative chapters with tutorial integrated.
 
@@ -6,6 +6,7 @@ Story unfolds as the player progresses through arena tiers.
 Each chapter has dialogue, a story boss, and unlocks new features.
 Tutorial is woven into Chapter 1.
 """
+from game.localization import t
 
 # --- Tutorial steps (shown during Chapter 1) ---
 
@@ -102,6 +103,15 @@ def get_pending_tutorial(engine):
         if trigger.startswith("tier") and engine.arena_tier >= int(trigger.split()[-1]):
             return step
     return None
+
+
+def quest_display_name(quest):
+    """Player-facing quest name: the `qst_<id>_name` UI string, falling back
+    to the English literal below when no language carries the key. Shared by
+    the quest list and the quest-completed toast so both name a quest alike."""
+    key = f"qst_{quest['id']}_name"
+    text = t(key)
+    return quest.get("name", key) if text == key else text
 
 
 # ============================================================

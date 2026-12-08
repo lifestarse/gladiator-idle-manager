@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """GameEngine _PersistenceWriteMixin — save-to-disk + async save worker."""
 import shutil
 import threading
@@ -25,22 +25,29 @@ class _PersistenceWriteMixin:
             lose one rotation cycle's backup, never the save itself.
           * os.replace (not os.rename) for the final step: on Windows
             os.rename raises WinError 183 when the target exists.
+          * One writer at a time (_save_write_lock): synchronous save() on
+            the main thread, save() from the script worker and the
+            save_async worker all share the single ".tmp" path. Two
+            interleaved writers used to truncate/write that file from
+            offset 0 each, publish a mixed JSON as the primary and then
+            copy the broken primary over the good ".bak".
         """
         save_path = self.SAVE_PATH
         tmp_path = save_path + ".tmp"
-        # encoding='utf-8' for symmetry with the read side (see
-        # persistencerecovery.try_read_save for why that side needs it).
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-            f.flush()
-            os.fsync(f.fileno())
-        if os.path.exists(save_path):
-            backup_path = save_path + ".bak"
-            try:
-                shutil.copyfile(save_path, backup_path)
-            except OSError as exc:
-                _log.debug("[ENGINE] backup rotation failed (non-fatal): %s", exc)
-        os.replace(tmp_path, save_path)
+        with self._save_write_lock:
+            # encoding='utf-8' for symmetry with the read side (see
+            # persistencerecovery.try_read_save for why that side needs it).
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+                f.flush()
+                os.fsync(f.fileno())
+            if os.path.exists(save_path):
+                backup_path = save_path + ".bak"
+                try:
+                    shutil.copyfile(save_path, backup_path)
+                except OSError as exc:
+                    _log.debug("[ENGINE] backup rotation failed (non-fatal): %s", exc)
+            os.replace(tmp_path, save_path)
 
     def _notify_save_issue(self, key):
         """Queue a user-visible toast for a save problem (App._idle_tick
@@ -108,12 +115,8 @@ class _PersistenceWriteMixin:
             return
         data = self._build_save_data()
 
-        if self._save_async_lock is None:
-            # Double-checked; instance init can race on first call in theory,
-            # but the lock only protects the pending slot / worker handle so
-            # a single extra Lock() is harmless.
-            self._save_async_lock = threading.Lock()
-
+        # Created in GameEngine.__init__ (not lazily): a lazy init racing
+        # between threads could hand out two locks and start two workers.
         with self._save_async_lock:
             # Chain callbacks if a save is already pending so every caller
             # hears back when their coalesced write lands.
@@ -166,5 +169,3 @@ class _PersistenceWriteMixin:
                 except Exception as e:
                     _log.warning("[ENGINE] save_async on_done failed: %s", e)
 
-    def get_save_data_json(self) -> str:
-        return json.dumps(self.save())

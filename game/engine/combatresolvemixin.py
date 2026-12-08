@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _CombatResolveMixin — outcomes: rewards, permadeath, battle log."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -77,6 +77,18 @@ class _CombatResolveMixin:
                 # Defer reset so UI can show defeat screen first
                 self._pending_reset = True
 
+        if result.outcome in ("victory", "defeat"):
+            # Subscribers run LAST, on the fully post-processed state (revenge
+            # wave assigned, survivors' HP restored, reset flag set): a
+            # subscriber that mutates state must not have it overwritten by
+            # the rest of this method. Scripts are only queued here (see
+            # _on_battle_end_scripts).
+            self._battle_resolving = True
+            try:
+                self._emit_battle_end(result)
+            finally:
+                self._battle_resolving = False
+
     def _record_battle(self, result, tag):
         """Append full battle log to persistent history."""
         messages = getattr(self, '_current_battle_messages', [])
@@ -93,8 +105,8 @@ class _CombatResolveMixin:
             "log": messages,
         })
         self._current_battle_messages = []
-        if len(self.battle_log) > 100:
-            self.battle_log = self.battle_log[-100:]
+        if len(self.battle_log) > BATTLE_LOG_MAX_ENTRIES:
+            self.battle_log = self.battle_log[-BATTLE_LOG_MAX_ENTRIES:]
         r_label = "victory" if tag == "V" else "defeat"
         # Roster fighters that sat this one out (benched, on expedition,
         # dead). Carried as a field on the "battle" event: a second
@@ -105,7 +117,6 @@ class _CombatResolveMixin:
         self._log_event("battle", result=r_label, tier=self.arena_tier,
                         boss=result.is_boss, gold=result.gold_earned,
                         skipped=skipped_names)
-        self._emit_battle_end(result)
 
     def _truncate_battle_lines(self, messages):
         """Apply HEAD + TAIL truncation to a battle's message list.
@@ -129,10 +140,11 @@ class _CombatResolveMixin:
     def _trim_battle_log_entry(self, entry):
         """Cap an in-memory battle log entry's line list.
 
-        Legacy entries stored before MAX_BATTLE_LOG_LINES was tightened (or
-        before head+tail) can still carry thousands of lines; this shrinks
-        them as they flow through a save. Idempotent — entries already at-
-        or-under the cap pass through untouched.
+        Only entries longer than MAX_BATTLE_LOG_LINES are shrunk (head +
+        tail) as they flow through a save. The cap is deliberately huge
+        (see MAX_BATTLE_LOG_LINES), so in practice this only guards against
+        pathological entries. Idempotent — entries already at-or-under the
+        cap pass through untouched.
         """
         lines = entry.get("log") or []
         if len(lines) <= self.MAX_BATTLE_LOG_LINES:

@@ -1,8 +1,8 @@
-# Build: 16
+# Build: 17
 """GameEngine _PersistenceReadMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
-from game.engine.persistencerecovery import quarantine_primary, read_save_with_fallback
+from game.engine.persistencerecovery import load_with_fallback
 
 # What a downloaded data_<lang>.json can throw at the translation overlay: a
 # section of the wrong type (AttributeError, TypeError), a structure the
@@ -11,66 +11,115 @@ from game.engine.persistencerecovery import quarantine_primary, read_save_with_f
 TRANSLATION_OVERLAY_FAULTS = (AttributeError, TypeError, KeyError, IndexError,
                               ValueError, OSError)
 
+# What a save dict that parsed as JSON but is structurally wrong (tampered,
+# half-migrated, written by a future build) can throw while being applied:
+# wrong types (AttributeError, TypeError), missing/odd keys and indexes
+# (KeyError, IndexError, ValueError), absurd numbers such as int(inf)
+# (ArithmeticError → OverflowError).
+SAVE_APPLY_FAULTS = (AttributeError, TypeError, KeyError, IndexError,
+                     ValueError, ArithmeticError)
+
 
 class _PersistenceReadMixin:
     def load(self, data=None):
-        from_disk = data is None
-        if from_disk:
-            # Candidate fallback (primary → .tmp → .bak) + quarantine of an
-            # unreadable primary live in persistencerecovery. A missing
-            # primary is NOT a fresh install if .tmp/.bak still hold the
-            # player's progress — old builds' backup rotation could crash
-            # in exactly that state.
-            data, first_launch, load_failed = read_save_with_fallback(self.SAVE_PATH)
-            self._is_first_launch = first_launch
-            if load_failed:
-                # Broken primary is still in place — save() must not
-                # overwrite it (surfaced to the user as save_blocked_toast).
-                self._load_failed = True
-            if data is None:
-                self.fighters = [Fighter(name="Vorn", fighter_class="mercenary")]
-                self._spawn_enemy()
-                return
+        if data is None:
+            self._load_from_disk()
+        else:
+            self._load_external(data)
+
+    def _load_from_disk(self):
+        # Candidate fallback (primary → .tmp → .bak) + quarantine of an
+        # unusable primary live in persistencerecovery. A missing primary
+        # is NOT a fresh install if .tmp/.bak still hold the player's
+        # progress — old builds' backup rotation could crash in exactly
+        # that state. A primary that parses but fails to apply falls back
+        # the same way instead of leaving a half-applied hybrid behind.
+        applied, first_launch, load_failed = load_with_fallback(
+            self.SAVE_PATH, self._apply_save_data, SAVE_APPLY_FAULTS)
+        self._is_first_launch = first_launch
+        if load_failed:
+            # Broken primary is still in place — save() must not
+            # overwrite it (surfaced to the user as save_blocked_toast).
+            self._load_failed = True
+        if not applied:
+            self._start_fresh_game()
+
+    def _load_external(self, data):
+        """Apply a save handed in from outside (cloud download).
+
+        On failure the engine rolls back to the state it had before the
+        call, so the player keeps a coherent game instead of a mix of both
+        saves. Saves stay blocked for the session anyway: the on-disk save
+        was never touched and must not be overwritten by a load the player
+        believes succeeded.
+        """
+        previous_saved_at = self.last_saved_at
+        previous = self._build_save_data()
         try:
             self._apply_save_data(data)
-        except Exception as e:
-            _log.exception(
-                "[ENGINE] CRITICAL: load() failed: %s. Starting fresh.", e,
-            )
-            if from_disk:
-                # Parsed but failed to apply — quarantine so the next save()
-                # writes a clean file instead of leaving the user stuck in
-                # read-only mode forever. If even the quarantine fails, the
-                # broken file is still in place: block saves over it.
-                if not quarantine_primary(self.SAVE_PATH):
-                    self._load_failed = True
-            else:
-                # External data (cloud download). The on-disk save was never
-                # touched and is very likely fine — never let the
-                # half-applied fresh state below autosave over it.
-                self._load_failed = True
-            self.fighters = [Fighter(name="Vorn", fighter_class="mercenary")]
-            self._spawn_enemy()
+            return
+        except SAVE_APPLY_FAULTS as e:
+            _log.exception("[ENGINE] CRITICAL: external save failed to apply: %s", e)
+        self._load_failed = True
+        try:
+            self._apply_save_data(previous)
+        except SAVE_APPLY_FAULTS as e:
+            _log.exception("[ENGINE] rollback after failed load failed: %s", e)
+            self._start_fresh_game()
+        # _build_save_data stamped "now"; the state still descends from
+        # the save it was last really written to.
+        self.last_saved_at = previous_saved_at
+
+    def _start_fresh_game(self):
+        """Brand-new game state: every saved field at its default, one
+        starter fighter, the run timer started now."""
+        self._apply_save_data({})
+        self.run_start_time = time.time()
 
     def _apply_save_data(self, data):
-        data = self._applysave_migrate(data)
-        self._applysave_run_state(data)
-        self._applysave_persistent_state(data)
-        self._applysave_clamped_settings(data)
-        self._applysave_counters(data)
-        self._applysave_language(data)
-        self._applysave_roster(data)
-        self._applysave_scripts(data)
+        # A background script mutates engine state from its worker thread
+        # and lives on the ScriptManager this apply replaces — stop it first.
+        self._stop_background_script()
+        with self.state_lock:
+            self._reset_transient_battle_state()
+            data = self._applysave_migrate(data)
+            self._applysave_run_state(data)
+            self._applysave_persistent_state(data)
+            self._applysave_clamped_settings(data)
+            self._applysave_counters(data)
+            self._applysave_language(data)
+            self._applysave_roster(data)
+            self._applysave_scripts(data)
 
-        self.battle_mgr = BattleManager(self)
-        self.check_expeditions()
-        self._spawn_enemy()
+            self.battle_mgr = BattleManager(self)
+            self.check_expeditions()
+            self._spawn_enemy()
+
+    def _stop_background_script(self):
+        """Cancel a running on-demand script and wait (bounded) for it to end.
+
+        Its state lives on the current ScriptManager; once _applysave_scripts
+        swaps in a new one, the old worker would keep mutating the engine
+        while the new manager reports nothing running (Stop does nothing,
+        Run starts a second interpreter).
+        """
+        scripts = getattr(self, "scripts", None)
+        if scripts is None or not scripts.cancel_async():
+            return
+        if not scripts.join_async(SCRIPT_CANCEL_JOIN_TIMEOUT):
+            _log.warning(
+                "[ENGINE] background script still running %.1fs after cancel",
+                SCRIPT_CANCEL_JOIN_TIMEOUT)
 
     def _applysave_migrate(self, data):
         # Schema migration: absent version = pre-versioning (v0).
         # Run registered migrations sequentially until we reach the current
         # schema. Keeps old saves loadable after format changes.
         version = data.get("schema_version", 0)
+        if not isinstance(version, int) or version < 0:
+            # Tampered/garbled stamp: walk the whole chain from the start —
+            # every migration tolerates an already-migrated shape.
+            version = 0
         if version > CURRENT_SAVE_VERSION:
             # Player downgraded the client (or save is from a future build).
             # We can't migrate backwards; fall through to .get() defaults and
@@ -80,17 +129,16 @@ class _PersistenceReadMixin:
                 "loading with best-effort defaults.",
                 version, CURRENT_SAVE_VERSION,
             )
+        # verify_migration_chain() guarantees a step for every version below
+        # CURRENT_SAVE_VERSION, so the walk never stops half-way.
         while version < CURRENT_SAVE_VERSION:
-            migrate = _SAVE_MIGRATIONS.get(version)
-            if migrate is None:
-                break  # no migration registered — trust .get() defaults below
-            data = migrate(data)
+            data = _SAVE_MIGRATIONS[version](data)
             version += 1
         return data
 
     def _applysave_run_state(self, data):
         self.last_saved_at = data.get("saved_at", 0.0)
-        self.gold = data.get("gold", 100)
+        self.gold = data.get("gold", STARTING_GOLD)
         self.active_fighter_idx = data.get("active_fighter_idx", 0)
         self.arena_tier = data.get("arena_tier", 1)
         self.wins = data.get("wins", 0)
@@ -100,7 +148,6 @@ class _PersistenceReadMixin:
         self.expedition_log = data.get("expedition_log", [])
         self.battle_log = data.get("battle_log", [])
         self.event_log = data.get("event_log", [])
-        self.surgeon_uses = data.get("surgeon_uses", 0)
         self.total_gold_earned = data.get("total_gold_earned", 0.0)
 
         # Run tracking
@@ -212,7 +259,18 @@ class _PersistenceReadMixin:
         self.fighters = [Fighter.from_dict(fd) for fd in fighters_data]
         # Refresh all items from JSON templates (updates stats from data files)
         self._migrate_all_items()
-        if not self.fighters or not any(f.alive for f in self.fighters):
+        # A run saved after its last fighter died (defeat popup not yet
+        # confirmed, or a build that did not persist the flag): finish the
+        # permadeath reset now. Handing out a fresh fighter on top of the
+        # lost run's gold/tier/inventory turned "close the app on the
+        # defeat screen" into a permadeath bypass.
+        run_lost = bool(data.get("pending_reset")) or (
+            self.fighters and not any(f.alive for f in self.fighters))
+        if run_lost:
+            _log.info("[ENGINE] save holds a lost run — completing the reset")
+            self._reset_run_state()
+        if not self.fighters:
+            # Brand-new game or a finished reset: the free starter fighter.
             self.fighters = [Fighter(name="Vorn", fighter_class="mercenary")]
 
     def _applysave_scripts(self, data):

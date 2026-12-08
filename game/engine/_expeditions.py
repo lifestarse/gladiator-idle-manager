@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """GameEngine _ExpeditionsMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -16,6 +16,12 @@ class _ExpeditionsMixin:
             return Result(False, t("fighter_dead", name=f.name), "fighter_dead")
         if f.on_expedition:
             return Result(False, t("already_on_expedition", name=f.name), "already_on_expedition")
+        if self.battle_active and f in self.battle_mgr.state.player_fighters:
+            # The running battle keeps attacking with this fighter; letting
+            # them leave too made them fight and travel at once, and the
+            # return's full heal() landed mid-battle. No message: neither
+            # the expedition screen nor scripts surface one.
+            return Result(False, "", "in_battle")
         on_exp_count = sum(1 for fi in self.fighters if fi.on_expedition)
         max_slots = 1 + self.extra_expedition_slots
         if on_exp_count >= max_slots:
@@ -50,10 +56,8 @@ class _ExpeditionsMixin:
             f.expedition_id = None
             f.expedition_end = 0.0
             if random.random() < exp["danger"]:
-                died, inj_id = f.check_permadeath()
+                died, inj_id = self.handle_fighter_death(f)
                 if died:
-                    self.total_deaths += 1
-                    self.graveyard.append({"name": f.name, "level": f.level, "kills": f.kills})
                     msg = t("expedition_killed", fighter=f.name, exp=exp['name'])
                     results.append(msg)
                     self.expedition_log.append(msg)

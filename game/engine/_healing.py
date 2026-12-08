@@ -1,22 +1,34 @@
-# Build: 3
+# Build: 4
 """GameEngine _HealingMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
 
 
 class _HealingMixin:
-    def get_heal_cost(self):
-        return DifficultyScaler.heal_cost(self.arena_tier)
+    # HP price curve — the ONE place it is defined. hp → gold and its
+    # inverse gold → hp; every heal quote and charge goes through these.
+
+    def _hp_heal_tier_mult(self):
+        return HP_HEAL_TIER_MULT ** (self.arena_tier - 1)
+
+    def _gold_for_hp(self, hp):
+        """Gold that restores `hp` HP at the current tier (rounded up)."""
+        if hp <= 0:
+            return 0
+        return math.ceil(hp / HP_HEAL_DIVISOR * self._hp_heal_tier_mult())
+
+    def _hp_for_gold(self, gold):
+        """Whole HP that `gold` pays for at the current tier (rounded down)."""
+        if gold <= 0:
+            return 0
+        return int(gold * HP_HEAL_DIVISOR / self._hp_heal_tier_mult())
 
     def get_hp_heal_cost(self, fighters=None):
         """Total cost to heal HP of all fighters, scaling with arena tier."""
         if fighters is None:
             fighters = [f for f in self.fighters if f.available]
         total_missing = sum(max(0, f.max_hp - f.hp) for f in fighters if f.alive and f.hp > 0)
-        if total_missing <= 0:
-            return 0
-        tier_mult = HP_HEAL_TIER_MULT ** (self.arena_tier - 1)
-        return math.ceil(total_missing / HP_HEAL_DIVISOR * tier_mult)
+        return self._gold_for_hp(total_missing)
 
     def get_single_heal_cost(self, fighter):
         """Gold cost to fully heal one fighter's HP, scaling with arena tier.
@@ -29,8 +41,8 @@ class _HealingMixin:
         return self.get_hp_heal_cost([fighter])
 
     def heal_one_hp(self, fighter):
-        """Heal one fighter's HP, spending all remaining gold on a partial
-        heal when it does not cover the full cost.
+        """Heal one fighter's HP; when gold does not cover the full cost,
+        heal as much as it pays for.
 
         Returns (healed_count, gold_spent) — the same shape as heal_all_hp,
         so both healing entry points report results identically.
@@ -38,27 +50,28 @@ class _HealingMixin:
         return self.heal_all_hp([fighter])
 
     def heal_all_hp(self, fighters=None):
-        """Heal all fighters to full HP. If not enough gold, spend all and heal partially.
-        Returns (healed_count, gold_spent)."""
+        """Heal all fighters to full HP. If gold falls short, heal as much HP
+        as it pays for and charge only that — never gold that bought no HP.
+        Returns (healed_count, gold_spent); (0, 0) when nothing was healed."""
         if fighters is None:
             fighters = [f for f in self.fighters if f.available]
         damaged = [f for f in fighters if f.alive and f.hp > 0 and f.hp < f.max_hp]
         if not damaged:
             return 0, 0
         total_missing = sum(f.max_hp - f.hp for f in damaged)
-        tier_mult = HP_HEAL_TIER_MULT ** (self.arena_tier - 1)
-        full_cost = math.ceil(total_missing / HP_HEAL_DIVISOR * tier_mult)
+        full_cost = self._gold_for_hp(total_missing)
         if self.gold >= full_cost:
             self.gold -= full_cost
             for f in damaged:
                 f.hp = f.max_hp
             self.save()
             return len(damaged), full_cost
-        # Partial heal: spend all gold
-        available_hp = int(self.gold * HP_HEAL_DIVISOR / tier_mult)
-        spent = int(self.gold)
-        self.gold = 0
+        # Partial heal: as much HP as the gold pays for.
+        available_hp = self._hp_for_gold(self.gold)
+        if available_hp <= 0:
+            return 0, 0
         healed = 0
+        restored_hp = 0
         # Heal most damaged first
         damaged.sort(key=lambda f: f.max_hp - f.hp, reverse=True)
         for f in damaged:
@@ -68,7 +81,11 @@ class _HealingMixin:
             heal_amount = min(missing, available_hp)
             f.hp += heal_amount
             available_hp -= heal_amount
+            restored_hp += heal_amount
             healed += 1
+        # Round-up of the restored HP's price can exceed fractional gold.
+        spent = min(self._gold_for_hp(restored_hp), self.gold)
+        self.gold -= spent
         self.save()
         return healed, spent
 

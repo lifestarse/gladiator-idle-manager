@@ -1,65 +1,43 @@
-# Build: 1
+# Build: 2
 """GameEngine _EconomyMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
 
 
 class _EconomyMixin:
-    def get_shop_items(self):
-        items = get_dynamic_shop_items(self.arena_tier, self.surgeon_uses)
-        return [{**item, "affordable": self.gold >= item["cost"]} for item in items]
-
-    def buy_item(self, item_id):
-        items = get_dynamic_shop_items(self.arena_tier, self.surgeon_uses)
-        item = next((i for i in items if i["id"] == item_id), None)
-        if not item:
-            return Result(False, t("item_not_found"), "not_found")
-        if self.gold < item["cost"]:
-            return Result(False, t("not_enough_gold", need=fmt_num(item["cost"] - self.gold)), "not_enough_gold")
-        self.gold -= item["cost"]
-        effect = item["effect"]
-        if "heal" in effect:
-            f = self.get_active_gladiator()
-            if f: f.heal()
-        if "base_attack" in effect:
-            f = self.get_active_gladiator()
-            if f: f.base_attack += effect["base_attack"]
-        if "base_defense" in effect:
-            f = self.get_active_gladiator()
-            if f: f.base_defense += effect["base_defense"]
-        if "cure_injury" in effect:
-            f = self.get_active_gladiator()
-            if f and f.injuries:
-                count = effect["cure_injury"]
-                for _ in range(count):
-                    idx = f.cheapest_healable_injury_idx()
-                    if idx >= 0:
-                        f.injuries.pop(idx)
-                if f.hp > f.max_hp:
-                    f.hp = f.max_hp
-                self.surgeon_uses += 1
-        return Result(True, t("bought_msg", name=item['name']))
+    def _diamond_item_cost(self, item):
+        """Current diamond price of a DIAMOND_SHOP item — the one pricing
+        rule shared by the shop listing and the purchase."""
+        iid = item["id"]
+        if iid == "heal_all_injuries_diamond":
+            total = sum(f.injury_count for f in self.fighters if f.alive)
+            return DIAMOND_HEAL_COST_PER_INJURY * max(1, total)
+        if iid == "revive_token":
+            # item["cost"] is the price per dead fighter, min one fighter.
+            dead = sum(1 for f in self.fighters if not f.alive)
+            return item["cost"] * max(1, dead)
+        if iid == "extra_expedition_slot":
+            return EXPEDITION_SLOT_BASE_COST * (2 ** self.extra_expedition_slots)
+        return item["cost"]
 
     def get_diamond_shop(self):
         result = []
         for item in DIAMOND_SHOP:
             iid = item["id"]
+            cost = self._diamond_item_cost(item)
+            affordable = self.diamonds >= cost
+            entry = {**item, "cost": cost}
             if iid == "heal_all_injuries_diamond":
-                total = sum(f.injury_count for f in self.fighters if f.alive)
-                cost = max(10, total * 10)
-                result.append({**item, "cost": cost, "affordable": self.diamonds >= cost and total > 0})
+                affordable = affordable and any(
+                    f.injury_count for f in self.fighters if f.alive)
             elif iid == "revive_token":
-                dead_count = sum(1 for f in self.fighters if not f.alive)
-                cost = max(100, dead_count * 100)
-                result.append({**item, "cost": cost, "affordable": self.diamonds >= cost and dead_count > 0})
+                affordable = affordable and any(not f.alive for f in self.fighters)
             elif iid == "extra_expedition_slot":
-                cost = EXPEDITION_SLOT_BASE_COST * (2 ** self.extra_expedition_slots)
                 n = self.extra_expedition_slots
-                desc = item["desc"] + f" [{t('level_n', n=n)}]" if n > 0 else item["desc"]
-                result.append({**item, "cost": cost, "desc": desc,
-                               "affordable": self.diamonds >= cost})
-            else:
-                result.append({**item, "affordable": self.diamonds >= item["cost"]})
+                if n > 0:
+                    entry["desc"] = item["desc"] + f" [{t('level_n', n=n)}]"
+            entry["affordable"] = affordable
+            result.append(entry)
         return result
 
     def buy_diamond_item(self, item_id):
@@ -71,41 +49,46 @@ class _EconomyMixin:
             # Special: don't charge yet — UI will show popup, then call rename_fighter
             return Result(True, "", "name_change")
 
+        cost = self._diamond_item_cost(item)
+
         if item_id == "revive_token":
             dead = [f for f in self.fighters if not f.alive]
             if not dead:
                 return Result(False, t("no_dead_fighters"), "no_dead")
-            cost = max(100, len(dead) * 100)
             if self.diamonds < cost:
                 return Result(False, t("not_enough_diamonds"), "not_enough_diamonds")
             self.diamonds -= cost
-            names = []
             for f in dead:
                 f.alive = True
                 f.injuries = []
                 f.hp = f.max_hp
-                names.append(f.name)
+            # The roster lives again: a defeat popup still pending from the
+            # wipe must not end the run the player just paid to save.
+            self._pending_reset = False
+            self._mark_dirty()
             self.save()
-            return Result(True, t("revived_all_msg", n=len(names)))
+            return Result(True, t("revived_all_msg", n=len(dead)))
 
         if item_id == "heal_all_injuries_diamond":
             total_injuries = sum(f.injury_count for f in self.fighters if f.alive)
             if total_injuries == 0:
                 return Result(False, t("no_injuries"), "no_injuries")
-            cost = max(10, total_injuries * 10)
             if self.diamonds < cost:
                 return Result(False, t("not_enough_diamonds"), "not_enough_diamonds")
             self.diamonds -= cost
+            # Premium cure: unlike the gold heal_all_injuries, this one also
+            # removes permanent injuries (the item promises ALL injuries).
             for f in self.fighters:
                 if f.alive and f.injuries:
                     f.injuries = []
                     if f.hp > f.max_hp:
                         f.hp = f.max_hp
+            self.total_injuries_healed += total_injuries
+            self._mark_dirty()
             self.save()
             return Result(True, t("all_injuries_healed", n=total_injuries))
 
         if item_id == "extra_expedition_slot":
-            cost = EXPEDITION_SLOT_BASE_COST * (2 ** self.extra_expedition_slots)
             if self.diamonds < cost:
                 return Result(False, t("not_enough_diamonds"), "not_enough_diamonds")
             self.diamonds -= cost
@@ -114,9 +97,9 @@ class _EconomyMixin:
             return Result(True, t("expedition_slots", n=1 + self.extra_expedition_slots))
 
         if item_id == "golden_armor":
-            if self.diamonds < item["cost"]:
+            if self.diamonds < cost:
                 return Result(False, t("not_enough_diamonds"), "not_enough_diamonds")
-            self.diamonds -= item["cost"]
+            self.diamonds -= cost
             legendary_ids = ["blade_of_ruin", "dragonscale", "crown_of_ash"]
             for lid in legendary_ids:
                 itm = next((i for i in _m.ALL_FORGE_ITEMS if i["id"] == lid), None)
@@ -125,15 +108,11 @@ class _EconomyMixin:
             self.save()
             return Result(True, t("golden_set_bought"))
 
-        # Generic fallback
-        if self.diamonds < item["cost"]:
-            return Result(False, t("not_enough_diamonds"), "not_enough_diamonds")
-        self.diamonds -= item["cost"]
-        self.save()
-        return Result(True, t("bought_msg", name=item['name']))
-
-    def get_diamond_bundles(self):
-        return DIAMOND_BUNDLES
+        # Every DIAMOND_SHOP id has its own branch above; an id without one
+        # is a data/code mismatch — refuse rather than take diamonds for
+        # an item that does nothing.
+        _log.warning("[ENGINE] diamond item %r has no purchase handler", item_id)
+        return Result(False, t("not_found_err"), "not_found")
 
     def should_show_interstitial(self):
         if self.ads_removed:
