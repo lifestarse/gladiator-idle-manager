@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """
 Google Drive cloud save — works on Android via Google Sign-In + REST API.
 
@@ -13,6 +13,8 @@ import json
 import time
 import ssl
 import threading
+from http.client import HTTPException
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 from kivy.utils import platform
@@ -31,6 +33,40 @@ except ImportError:
 CLOUD_SAVE_FILENAME = "gladiator_idle_save.json"
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
 DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+
+FIND_TIMEOUT_S = 15
+TRANSFER_TIMEOUT_S = 30
+HTTP_UNAUTHORIZED = 401
+
+# on_done(False, NO_CLOUD_SAVE) from download_save means Drive ANSWERED and
+# the appDataFolder holds no save. Callers may seed the cloud from local on
+# this result only — a failed lookup (timeout, 5xx, DNS, expired token)
+# reports its own error instead, because seeding after a failed lookup
+# overwrote real cloud saves once the network came back.
+NO_CLOUD_SAVE = "No cloud save found"
+NOTHING_TO_UPLOAD = "Nothing to upload"
+INVALID_CLOUD_SAVE = "Invalid cloud save"
+
+# Keys every real save snapshot carries (persistencesnapshotmixin). An
+# empty {} — what engine.save() returns while saving is blocked after a
+# failed load — must never reach the cloud or be applied from it.
+REQUIRED_SAVE_KEYS = ("schema_version", "saved_at")
+
+
+class CloudAuthExpired(Exception):
+    """The Drive token was rejected and could not be renewed."""
+
+
+# Everything a Drive round-trip can raise: URLError/HTTPError/timeouts are
+# OSError, a truncated body is HTTPException, bad JSON is ValueError, a
+# response without the expected key is KeyError.
+CLOUD_IO_ERRORS = (OSError, HTTPException, ValueError, KeyError, CloudAuthExpired)
+
+
+def is_valid_save_payload(data) -> bool:
+    """True if `data` looks like a real save snapshot, not an empty stub."""
+    return isinstance(data, dict) and all(k in data for k in REQUIRED_SAVE_KEYS)
 
 
 def _mask_email(email):

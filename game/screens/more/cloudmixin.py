@@ -1,4 +1,4 @@
-# Build: 8
+# Build: 9
 """MoreScreen _CloudMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -70,7 +70,7 @@ class _CloudMixin:
                     )
                     self.cloud_status = t("signed_in_as",
                                           email=cloud_save_manager.user_email)
-            elif not success and result == "No cloud save found":
+            elif not success and result == NO_CLOUD_SAVE:
                 # No cloud save yet — creating one from local is not an
                 # overwrite, so it's safe to seed it and start syncing up.
                 engine.cloud_sync_enabled = True
@@ -87,6 +87,14 @@ class _CloudMixin:
         self.refresh_more()
 
     def cloud_sign_out(self):
+        # Signing out ends this device's sync relationship. Kept on, the
+        # next sign-in (maybe another account, or the same one after the
+        # cloud moved on elsewhere) would resume auto-upload over that
+        # cloud save without the login confirmation.
+        engine = App.get_running_app().engine
+        if engine.cloud_sync_enabled:
+            engine.cloud_sync_enabled = False
+            engine.save_async()
         def on_done():
             self.refresh_more()
         cloud_save_manager.sign_out(on_done)

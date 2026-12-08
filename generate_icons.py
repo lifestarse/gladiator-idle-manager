@@ -174,7 +174,6 @@ def generate_app_icon():
         draw.rectangle([s*0.32, s*0.44, s*0.68, s*0.50], fill=(13, 13, 18, 255))
 
         # Nose guard (vertical line)
-        w = max(2, s//32)
         draw.rectangle([s*0.48, s*0.38, s*0.52, s*0.58], fill=dark_gold)
 
         # Crest (mohawk plume on top)

@@ -1,4 +1,4 @@
-# Build: 16
+# Build: 17
 """GameEngine _PersistenceReadMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -90,6 +90,10 @@ class _PersistenceReadMixin:
 
     def _applysave_run_state(self, data):
         self.last_saved_at = data.get("saved_at", 0.0)
+        # Frozen copy: last_saved_at is re-stamped by every snapshot, so
+        # only this still says "how fresh was the save we started from"
+        # when cloud auto-sync compares it with the cloud's saved_at.
+        self.loaded_saved_at = self.last_saved_at
         self.gold = data.get("gold", 100)
         self.active_fighter_idx = data.get("active_fighter_idx", 0)
         self.arena_tier = data.get("arena_tier", 1)

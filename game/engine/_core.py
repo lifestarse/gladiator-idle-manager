@@ -1,4 +1,4 @@
-# Build: 18
+# Build: 19
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -128,6 +128,9 @@ class GameEngine(
         # Wall-clock time of the newest save this engine state descends
         # from (stamped on save, restored on load). 0.0 = never saved.
         self.last_saved_at = 0.0
+        # saved_at of the save this session was loaded from (never
+        # re-stamped by snapshots). Cloud auto-sync compares against it.
+        self.loaded_saved_at = 0.0
         # Persisted: this device/save has been consciously synced to the
         # cloud at least once (adopted the cloud save, or manual up/down).
         # When True, autosave resumes streaming to the cloud on every

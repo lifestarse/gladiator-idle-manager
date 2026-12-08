@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Every non-English language file must be excluded from the APK.
 
 Only en.json ships: it is the terminal fallback of localization.t(). Every
@@ -31,6 +31,22 @@ def _exclude_patterns():
         if match:
             return [p.strip() for p in match.group(1).split(",") if p.strip()]
     return []
+
+
+def _exclude_dirs():
+    """source.exclude_dirs from buildozer.spec."""
+    for line in SPEC.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"\s*source\.exclude_dirs\s*=\s*(.+?)\s*$", line)
+        if match:
+            return [d.strip().rstrip("/") for d in match.group(1).split(",") if d.strip()]
+    return []
+
+
+def _dir_excluded(rel_dir, exclude_dirs):
+    """buildozer's rule: the walked root (relative, with a trailing slash)
+    is skipped when it startswith an exclude_dir + '/'."""
+    rel = rel_dir.rstrip("/") + "/"
+    return any(rel.lower().startswith(d.lower() + "/") for d in exclude_dirs)
 
 
 def _is_excluded(rel_path, patterns):
@@ -71,3 +87,21 @@ def test_english_language_file_still_ships():
         f"data/languages/{BUNDLED_LANG_FILE} is excluded from the APK. It is "
         "the terminal fallback of localization.t() and must always be present."
     )
+
+
+# Repo-only trees: content packs published to the website (every version of
+# every language, ~9 MB), tests, offline tooling, project memory.
+REPO_ONLY_DIRS = ("docs", "tests", "scripts", "memory")
+
+
+def test_repo_only_dirs_excluded_from_apk():
+    dirs = _exclude_dirs()
+    shipped = [d for d in REPO_ONLY_DIRS if not _dir_excluded(d, dirs)]
+    assert not shipped, f"would ship inside the APK: {shipped}"
+
+
+def test_runtime_code_dirs_not_excluded():
+    """Prefix matching must not catch game/screens/scripts and friends."""
+    dirs = _exclude_dirs()
+    for rel in ("game", "game/screens/scripts", "game/scripting", "data", "kv"):
+        assert not _dir_excluded(rel, dirs), rel

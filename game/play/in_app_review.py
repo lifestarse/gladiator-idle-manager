@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Google Play In-App Review trigger.
 
 Wraps the Play Core Review API (com.google.android.play:review) through
@@ -32,6 +32,11 @@ import logging
 
 _log = logging.getLogger(__name__)
 
+# Strong refs to listener proxies until Java calls back: a PythonJavaClass
+# instance with no Python reference left is collected, and the async
+# onComplete then lands on a dead proxy.
+_live_listeners = set()
+
 
 def maybe_show_review() -> None:
     """Request and (if approved by Play) launch the In-App Review flow.
@@ -57,17 +62,19 @@ def maybe_show_review() -> None:
             "com.google.android.play.core.review.ReviewManagerFactory")
         manager = ReviewManagerFactory.create(activity)
 
-        # ReviewManager.requestReviewFlow() returns Task<ReviewInfo>. The
-        # Play Core Review library bundles its own Task type rooted at
-        # com.google.android.play.core.tasks.Task — NOT the GMS Tasks
-        # API. That's the namespace we have to point our listener at.
+        # ReviewManager.requestReviewFlow() returns Task<ReviewInfo>. Since
+        # review 2.0.0 (buildozer.spec pins 2.0.2) that is the GMS Tasks
+        # API, com.google.android.gms.tasks.Task; the old
+        # com.google.android.play.core.tasks package is not bundled at all,
+        # so a listener for it failed to load and no prompt ever showed.
         class _OnRequestComplete(PythonJavaClass):
             __javainterfaces__ = [
-                "com/google/android/play/core/tasks/OnCompleteListener"]
+                "com/google/android/gms/tasks/OnCompleteListener"]
             __javacontext__ = "app"
 
-            @java_method("(Lcom/google/android/play/core/tasks/Task;)V")
+            @java_method("(Lcom/google/android/gms/tasks/Task;)V")
             def onComplete(self, task):
+                _live_listeners.discard(self)
                 try:
                     if not task.isSuccessful():
                         # Common: quota exceeded, no signed-in account,
@@ -86,7 +93,9 @@ def maybe_show_review() -> None:
                         "[review] onComplete handler failed: %s", exc)
 
         request_task = manager.requestReviewFlow()
-        request_task.addOnCompleteListener(_OnRequestComplete())
+        listener = _OnRequestComplete()
+        _live_listeners.add(listener)
+        request_task.addOnCompleteListener(listener)
         _log.info("[review] requestReviewFlow scheduled")
     except Exception as exc:
         # autoclass() can throw if Play Core isn't bundled in this AAB

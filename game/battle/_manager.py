@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """BattleManager core — orchestrates turns and mixin phases."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -136,7 +136,6 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
         events: list[BattleEvent] for animation.
         result: BattleResult describing current outcome (ongoing/victory/defeat).
         """
-        s = self.state
         events = self._do_turn_events()
         return events, self._build_result()
 

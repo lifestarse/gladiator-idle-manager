@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """ForgeScreen _EquipSwapMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 
@@ -21,7 +21,6 @@ class _EquipSwapMixin:
         engine = App.get_running_app().engine
         f = engine.fighters[fighter_idx]
         slot = item.get("slot", "?")
-        max_upg = get_max_upgrade(item)
         # Info card — tap opens a popup that names each stat in plain text
         grid.add_widget(build_item_info_card(
             item, fighter=f, equipped_on=f.name,

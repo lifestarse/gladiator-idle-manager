@@ -1,7 +1,8 @@
-# Build: 10
+# Build: 11
 """GameEngine _PersistenceWriteMixin — save-to-disk + async save worker."""
 import shutil
-import threading
+
+from game.common.coalescing import LatestOnlyWorker
 
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -85,86 +86,51 @@ class _PersistenceWriteMixin:
         return data
 
     def save_async(self, on_done=None):
-        """Save without blocking the main thread.
+        """Save without blocking the main thread; returns the snapshot.
 
         Snapshot assembly (fighter.to_dict, list copies) still runs on the
         caller's thread to avoid races with gameplay mutation, but the
         expensive bit — JSON serialization + atomic file write — runs on a
         daemon worker thread.
 
-        Coalescing: if the user triggers save_async() rapidly (e.g. bulk
-        IAP purchases), only the most recent snapshot is persisted. Older
-        pending snapshots are dropped before they hit disk — no point
-        writing state that's already stale, and it prevents the file-access
-        collisions we saw when each call spawned its own thread.
+        Coalescing (game.common.coalescing.LatestOnlyWorker): if the user
+        triggers save_async() rapidly (e.g. bulk IAP purchases), only the
+        most recent snapshot is persisted. Older pending snapshots are
+        dropped before they hit disk — no point writing state that's
+        already stale, and it prevents the file-access collisions we saw
+        when each call spawned its own thread.
 
         `on_done(ok)` (optional) is invoked on the worker thread when the
         write this particular call was queued for completes. If the call
-        was coalesced away by a later save_async(), the prior callback is
-        still fired with the outcome of the merged (latest) write.
+        was coalesced away by a later save_async(), the callback still
+        fires, with the outcome of the merged (latest) write.
+
+        Returns the snapshot dict that was queued (so a cloud upload can
+        ship exactly what was written locally), or None when saving is
+        blocked after a failed load.
         """
         if getattr(self, '_load_failed', False):
             self._notify_save_issue("save_blocked_toast")
-            return
+            return None
         data = self._build_save_data()
+        worker = self._save_async_worker
+        if worker is None:
+            worker = self._save_async_worker = LatestOnlyWorker(
+                self._save_async_write, name="ENGINE save_async")
+        worker.submit(data, on_done)
+        return data
 
-        if self._save_async_lock is None:
-            # Double-checked; instance init can race on first call in theory,
-            # but the lock only protects the pending slot / worker handle so
-            # a single extra Lock() is harmless.
-            self._save_async_lock = threading.Lock()
-
-        with self._save_async_lock:
-            # Chain callbacks if a save is already pending so every caller
-            # hears back when their coalesced write lands.
-            if self._save_async_pending is not None:
-                prev_data, prev_cb = self._save_async_pending
-                if prev_cb is not None and on_done is not None:
-                    chained_prev = prev_cb
-                    chained_new = on_done
-                    def _both(ok, a=chained_prev, b=chained_new):
-                        try: a(ok)
-                        except Exception as e: _log.warning("[ENGINE] save cb: %s", e)
-                        try: b(ok)
-                        except Exception as e: _log.warning("[ENGINE] save cb: %s", e)
-                    on_done = _both
-                elif prev_cb is not None and on_done is None:
-                    on_done = prev_cb
-            self._save_async_pending = (data, on_done)
-
-            worker = self._save_async_worker
-            if worker is None or not worker.is_alive():
-                self._save_async_worker = threading.Thread(
-                    target=self._save_async_loop, daemon=True)
-                self._save_async_worker.start()
-
-    def _save_async_loop(self):
-        """Worker: drains the pending slot until empty. Idle-exits so we
-        don't keep a thread around forever when the user isn't saving."""
-        while True:
-            with self._save_async_lock:
-                pending = self._save_async_pending
-                self._save_async_pending = None
-                if pending is None:
-                    # No more work; clear worker handle so the next
-                    # save_async spawns a fresh thread.
-                    self._save_async_worker = None
-                    return
-
-            data, cb = pending
-            ok = False
-            try:
-                self._write_save_to_disk(data)
-                ok = True
-            except Exception as e:
-                _log.warning("[ENGINE] save_async failed: %s", e)
-                self._notify_save_issue("save_failed_toast")
-
-            if cb is not None:
-                try:
-                    cb(ok)
-                except Exception as e:
-                    _log.warning("[ENGINE] save_async on_done failed: %s", e)
+    def _save_async_write(self, data) -> bool:
+        """LatestOnlyWorker job: write one snapshot, report success."""
+        try:
+            self._write_save_to_disk(data)
+            return True
+        except (OSError, TypeError, ValueError) as e:
+            # Same failure set save() surfaces: I/O errors and a snapshot
+            # json.dump can't serialize.
+            _log.warning("[ENGINE] save_async failed: %s", e)
+            self._notify_save_issue("save_failed_toast")
+            return False
 
     def get_save_data_json(self) -> str:
         return json.dumps(self.save())
