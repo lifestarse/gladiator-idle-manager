@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """BattleManager _StatsMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -124,9 +124,10 @@ class _StatsMixin:
             stats['attack'] = stats['base_attack'] + int(per_kill * stacks.kills)
         if def_rules:
             hits = stacks.hits_taken
-            stats['defense'] = stats['base_defense'] + sum(
+            # int(): like ATK above — DEF stays an int even for float values.
+            stats['defense'] = stats['base_defense'] + int(sum(
                 value * (hits if cap is None else min(hits, cap))
-                for value, cap in def_rules)
+                for value, cap in def_rules))
 
     def _fight_stacks(self, fighter):
         """This fight's FighterFightStacks for `fighter`, created on demand."""
