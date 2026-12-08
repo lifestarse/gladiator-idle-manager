@@ -1,18 +1,23 @@
 """Build a 'max progression' save for testing.
 
-Writes to ~/.gladiator_idle_save.json. Backs up the existing save first to
-~/.gladiator_idle_save.json.premax_backup so nothing is ever silently lost.
+Writes to ~/.gladiator_idle_save.json. Closes a running game first (its
+autosave would overwrite this write) and backs up the save and its .bak to
+new timestamped names (scripts/save_safety.py), so a re-run never overwrites
+the backup of the real progress.
 
 What this save gives you:
+- Player level at PLAYER_MAX_LEVEL: every FEATURE_UNLOCKS gate open
+  (expeditions, forge, lore, scripts, battle speeds)
 - 10M gold, 10K diamonds, 999 of every shard tier
-- Arena tier 30, run#30, 1500 total wins, 30 bosses killed, all records
-- Story chapter 6 complete, all 24 quests done, all 30 lore entries unlocked
-- All 50 achievements unlocked
-- All 6 fighter classes at Lv.30, 50/50/50 stats, ALL class perks unlocked
+- Arena tier 5 (records at tier 30), run #31, 1500 total wins, 30 bosses
+- Story chapter 6 complete, all quests done, every lore entry unlocked
+- Every achievement unlocked
+- All 6 fighter classes at Lv.25, 45/45/45 stats, ALL class perks unlocked
 - Each fighter wears a legendary weapon/armor/accessory/relic at +5 upgrade
 - Inventory stocked with legendary + epic variety for testing
 - All achievement counters filled (enchantments, injuries healed, expeditions)
 - Extra expedition slots (+2), ads removed, fastest T15 recorded
+- The language of the existing save is kept
 
 Run:
     python scripts/make_max_save.py
@@ -20,11 +25,13 @@ Run:
 
 import os
 import sys
-import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from scripts.save_safety import prepare_save_write
+from game.constants import PLAYER_MAX_LEVEL
 from game.engine import GameEngine
+from game.engine.persistencerecovery import try_read_save
 from game.models import Fighter
 from game.data_loader import data_loader
 import game.achievements as _ach_module  # ACHIEVEMENTS is filled in-place from JSON by _wire_data
@@ -42,7 +49,11 @@ def _equip_legendary(fighter, slot_pool, slot_name):
     fighter.equipment[slot_name] = item
 
 
-def build_max_save(eng):
+def build_max_save(eng, language=None):
+    # --- Player account level: every feature gate open ---
+    eng.player_level = PLAYER_MAX_LEVEL
+    eng.player_xp = 0
+
     # --- Economy ---
     eng.gold = 10_000_000
     eng.diamonds = 10_000
@@ -138,30 +149,19 @@ def build_max_save(eng):
     # --- Achievements: unlock every one (from JSON-rebuilt list, not hardcoded fallback) ---
     eng.achievements_unlocked = [a["id"] for a in _ach_module.ACHIEVEMENTS]
 
-    # --- Language (preserved on save) ---
-    set_language("ru")
+    # --- Language: the one the replaced save had (saved as requested) ---
+    if language:
+        set_language(language)
 
 
 def main():
-    real_save_path = os.path.join(os.path.expanduser("~"),
-                                  ".gladiator_idle_save.json")
-    backup_path = real_save_path + ".premax_backup"
-
-    # Back up anything currently there
-    if os.path.exists(real_save_path):
-        shutil.copy2(real_save_path, backup_path)
-        print(f"[backup] {real_save_path} -> {backup_path}")
-
-    # Also back up the .bak file if it exists, just in case
-    bak_file = real_save_path + ".bak"
-    if os.path.exists(bak_file):
-        shutil.copy2(bak_file, bak_file + ".premax_backup")
-        print(f"[backup] {bak_file} -> {bak_file}.premax_backup")
+    real_save_path = prepare_save_write("premax")
+    previous = try_read_save(real_save_path) or {}
 
     # Build engine, stuff it full, save
     eng = GameEngine()
     eng.SAVE_PATH = real_save_path
-    build_max_save(eng)
+    build_max_save(eng, language=previous.get("language"))
     eng.save()
     print(f"[save] max progression written to {real_save_path}")
 
@@ -173,6 +173,7 @@ def main():
     print("=== LOADED BACK ===")
     print(f"  gold:       {eng2.gold:,}")
     print(f"  diamonds:   {eng2.diamonds:,}")
+    print(f"  player lv:  {eng2.player_level}")
     print(f"  arena_tier: {eng2.arena_tier}")
     print(f"  story:      chapter {eng2.story_chapter} (all complete)")
     print(f"  fighters:   {len(eng2.fighters)} "

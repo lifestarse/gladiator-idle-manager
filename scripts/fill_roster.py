@@ -3,7 +3,8 @@
 Loads the real save, appends 1000 Fighter instances with random class,
 level 1-25, random stat distribution. Saves back.
 
-Backs up the current save to .before_1000_fighters before writing.
+Closes a running game and backs up the save to a new timestamped name first
+(scripts/save_safety.py).
 
 Run:
     python scripts/fill_roster.py
@@ -12,10 +13,10 @@ Run:
 import os
 import sys
 import random
-import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from scripts.save_safety import SAVE_PATH, prepare_save_write
 from game.engine import GameEngine
 from game.models import Fighter
 from game.data_loader import data_loader
@@ -25,16 +26,10 @@ CLASSES = ["mercenary", "assassin", "tank", "berserker", "retiarius", "medicus"]
 
 
 def main():
-    real_save = os.path.join(os.path.expanduser("~"),
-                             ".gladiator_idle_save.json")
-    backup = real_save + ".before_1000_fighters"
-
-    if not os.path.exists(real_save):
-        print(f"[error] No save at {real_save}")
+    if not os.path.exists(SAVE_PATH):
+        print(f"[error] No save at {SAVE_PATH}")
         return
-
-    shutil.copy2(real_save, backup)
-    print(f"[backup] {real_save} -> {backup}")
+    real_save = prepare_save_write("before_1000_fighters")
 
     eng = GameEngine()
     eng.SAVE_PATH = real_save

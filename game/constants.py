@@ -1,4 +1,4 @@
-# Build: 22
+# Build: 23
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -59,6 +59,14 @@ FEATURE_UNLOCKS = {
 # Read by game/slots.py (SLOTS registry) — the one place they take effect.
 RELIC_STAT_SPLIT = 3           # relic bonus is split 3 ways (ATK/DEF/HP)
 ACCESSORY_HP_MULT = 5          # accessory/relic HP upgrade pool multiplier
+
+# --- Item data files (weapons/armor/accessories/relics.json) ---
+ITEMS_KEY = "items"            # top-level key of every item file
+# Item stat fields: name in data/*.json -> name the engine reads. The loader
+# renames them on load (DataLoader._normalize_item), so anything that writes
+# into loaded items by JSON name (the remote balance overlay) must translate
+# through this same table, or its writes land on keys that no longer exist.
+ITEM_STAT_FIELDS = {"base_str": "str", "base_agi": "agi", "base_vit": "vit"}
 
 # --- Economy: diamond shop / expedition ---
 RENAME_COST_DIAMONDS = 25

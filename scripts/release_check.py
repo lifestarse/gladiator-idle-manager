@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """One release gate, recomputed from the files on disk.
 
 The sister translation project carried this motto in its verify.py: "a lying
@@ -18,12 +18,16 @@ Division of labour, so nothing is checked twice and nothing by nobody:
   sync, glyph coverage, i18n and pack-contract gates;
 * git-BASED hygiene — `# Build: N` increments, version bump against HEAD —
   needs history and belongs to the buildcheck agent, not this gate;
-* this file owns what neither covers: docs/content vs manifest integrity,
-  orphan keys in the language files, dirty release inputs, and (with --live)
-  whether Pages actually serves the bytes sitting in docs/content.
+* this file owns what neither covers: docs/content vs manifest integrity
+  (through the client's own manifest and pack validators, with the same
+  rules scripts/publish_content.py enforces before writing), packs lagging
+  behind data/languages/, orphan keys in the language files, a glyph gate
+  that would silently skip, dirty release inputs, and (with --live) whether
+  Pages actually serves the bytes sitting in docs/content.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -34,6 +38,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from game.localization import flatten                        # noqa: E402
+from game.remote_content.packs import validate_pack           # noqa: E402
+from scripts.publish_content import (                         # noqa: E402
+    PACK_ENTRY_PREFIX, manifest_problems, prepare_pack)
 
 CONTENT_DIR = os.path.join(ROOT, "docs", "content")
 LANG_DIR = os.path.join(ROOT, "data", "languages")
@@ -42,6 +49,10 @@ LANGS = ("ru", "uk", "de", "es", "fr", "it", "pt", "pl")
 RELEASE_INPUTS = ("data", "docs/content", "buildozer.spec", "game", "kv",
                   "fonts", "main.py")
 PYTEST_TAIL = re.compile(r"(\d+) (passed|failed|error)")
+# tests/test_font_glyph_coverage.py importorskips this; without it the glyph
+# gate reports a skip, which pytest's exit code does not count as a failure.
+GLYPH_TOOL_MODULE = "fontTools"
+PACK_DIFF_SHOWN = 3
 
 
 def _load(path):
@@ -49,12 +60,52 @@ def _load(path):
         return json.load(handle)
 
 
+def _check_pack(name, lang, payload):
+    """(fails, warns) for one published pack, judged as a device judges it.
+
+    FAIL when the device validator would refuse the pack against the en.json
+    this build bundles. WARN when it lags behind data/languages/<lang>.json:
+    those strings reach players in English or in their old wording until the
+    pack is republished.
+    """
+    ui, data = validate_pack(payload, lang)
+    if ui is None:
+        return [f"{name}: clients refuse this pack against the bundled "
+                f"en.json — republish with --packs {lang}"], []
+    if not os.path.exists(os.path.join(LANG_DIR, f"{lang}.json")):
+        return [], []   # a manifest-only language has no repo copy to lag
+    prepared = prepare_pack(lang, payload.get("revision"))
+    if prepared is None:
+        return [], [f"{name}: data/languages/{lang}.json itself fails the "
+                    f"device validator — fix it before republishing"]
+    expected = prepared[0]
+    missing = sorted(set(expected["ui"]) - set(ui))
+    changed = sorted(key for key in set(expected["ui"]) & set(ui)
+                     if expected["ui"][key] != ui[key])
+    stale = []
+    if missing:
+        stale.append(f"{len(missing)} strings missing "
+                     f"(e.g. {missing[:PACK_DIFF_SHOWN]})")
+    if changed:
+        stale.append(f"{len(changed)} strings changed "
+                     f"(e.g. {changed[:PACK_DIFF_SHOWN]})")
+    if expected["data"] != data:
+        stale.append("game text differs from data_" + lang + ".json")
+    if not stale:
+        return [], []
+    return [], [f"{name}: behind data/languages/{lang}.json — "
+                f"{'; '.join(stale)}. Republish: publish_content.py "
+                f"--packs {lang}"]
+
+
 def check_content(content_dir):
     """Manifest and files must describe each other exactly.
 
-    Recomputed facts only: every manifest path exists and parses, a pack's
-    embedded lang/revision match its manifest entry, a declared font's sha256
-    matches the bytes on disk, and no unreferenced JSON rots in the folder.
+    Recomputed facts only: the manifest survives the client's validator, every
+    manifest path exists and parses, a pack's embedded lang/revision match its
+    manifest entry and the pack passes the device validator, a declared font's
+    sha256 matches the bytes on disk, and no unreferenced JSON rots in the
+    folder.
     """
     fails, warns = [], []
     manifest_path = os.path.join(content_dir, "manifest.json")
@@ -64,8 +115,7 @@ def check_content(content_dir):
         manifest = _load(manifest_path)
     except json.JSONDecodeError as exc:
         return [f"manifest.json is not valid JSON: {exc}"], warns
-    if not isinstance(manifest.get("schema"), int):
-        fails.append("manifest.json: 'schema' is missing or not an int")
+    fails += [f"manifest.json: {line}" for line in manifest_problems(manifest)]
 
     referenced = set()
     for name, entry in manifest.get("entries", {}).items():
@@ -86,14 +136,17 @@ def check_content(content_dir):
         except json.JSONDecodeError as exc:
             fails.append(f"{name}: {rel} is not valid JSON: {exc}")
             continue
-        if name.startswith("pack."):
-            lang = name.split(".", 1)[1]
+        if name.startswith(PACK_ENTRY_PREFIX):
+            lang = name[len(PACK_ENTRY_PREFIX):]
             if payload.get("lang") != lang:
                 fails.append(f"{name}: file says lang={payload.get('lang')!r}")
             if payload.get("revision") != entry.get("revision"):
                 fails.append(f"{name}: manifest revision {entry.get('revision')} "
                              f"but the file embeds {payload.get('revision')} — "
                              f"clients key their cache on this number")
+            pack_fails, pack_warns = _check_pack(name, lang, payload)
+            fails += pack_fails
+            warns += pack_warns
         font = entry.get("font")
         if isinstance(font, dict):
             font_rel = font.get("path", "")
@@ -141,6 +194,20 @@ def check_parity(lang_dir):
             warns.append(f"{lang}.json: {len(orphans)} keys en.json does not "
                          f"have (e.g. {orphans[:3]}) — dead weight, drop them")
     return fails, warns
+
+
+def check_tooling():
+    """Gates that degrade to a pytest skip must not pass for a green run.
+
+    Without fontTools tests/test_font_glyph_coverage.py is skipped and the
+    publisher refuses packs, so a release judged on this machine would carry
+    an unchecked glyph gate.
+    """
+    if importlib.util.find_spec(GLYPH_TOOL_MODULE) is None:
+        return [f"{GLYPH_TOOL_MODULE} is not installed — the glyph coverage "
+                f"gate is skipped, not passed (pip install -r "
+                f"requirements-dev.txt)"], []
+    return [], []
 
 
 def check_hygiene(root):
@@ -197,6 +264,7 @@ def main():
         fails += pytest_fails
     for label, found in (("content", check_content(CONTENT_DIR)),
                          ("parity", check_parity(LANG_DIR)),
+                         ("tooling", check_tooling()),
                          ("hygiene", check_hygiene(ROOT))):
         section_fails, section_warns = found
         fails += [f"{label}: {line}" for line in section_fails]

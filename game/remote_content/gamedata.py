@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Validate and apply a remote balance patch.
 
 Text is forgiving — a bad string is ugly. Numbers are not: a mistyped cost can
@@ -28,6 +28,8 @@ already has its own gate.
 from __future__ import annotations
 
 import logging
+
+from game.constants import ITEM_STAT_FIELDS, ITEMS_KEY
 
 _log = logging.getLogger(__name__)
 
@@ -211,6 +213,12 @@ def apply_patch(loader, patch):
         node = targets.get(section)
         if node is None:
             continue
+        # A patch speaks the data files' field names (that is what PATCHABLE
+        # and the publisher diff). During load_all the overlay runs on RAW
+        # items (DataLoader._normalize_items renames afterwards), but an
+        # overlay applied to already-loaded data meets the engine's names
+        # (base_str -> str): use the JSON name when the entry still has it.
+        engine_names = ITEM_STAT_FIELDS if PATCHABLE[section][1] == ITEMS_KEY else {}
         by_id = dict(_entries_of(node))
         for entry_id, fields in entries.items():
             entry = by_id.get(entry_id)
@@ -219,6 +227,8 @@ def apply_patch(loader, patch):
                 # mention content that a future build adds or an old one lacks.
                 continue
             for field, value in fields.items():
+                if field not in entry:
+                    field = engine_names.get(field, field)
                 if field in entry:
                     entry[field] = value
                     applied += 1

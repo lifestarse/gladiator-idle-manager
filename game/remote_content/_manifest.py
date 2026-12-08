@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """The remote index: what patches exist, at which revision, for which builds.
 
 One small document (a couple of KB) fetched first, so the client can decide
@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import logging
 
-from game.version import at_least, at_most
+from game.version import at_least, at_most, version_tuple
 
 _log = logging.getLogger(__name__)
 
@@ -108,6 +108,22 @@ def _valid_font(entry_name, font):
 
 def validate(data):
     """Return {name: entry} for well-formed, applicable entries, or {}."""
+    return _clean_entries(data, _applies_to_this_build)
+
+
+def well_formed(data):
+    """Return {name: entry} for every well-formed entry, whatever build it targets.
+
+    The publisher and the release gate use this. An entry bounded to an older
+    build is legitimate even though the checkout running them would not apply
+    it; an entry that validate() would drop for any other reason — including
+    bounds that apply to no build at all — is a publishing mistake.
+    """
+    return _clean_entries(data, lambda entry: bounds_problem(entry) is None)
+
+
+def _clean_entries(data, applies):
+    """validate() with the build gate supplied by the caller."""
     if not isinstance(data, dict):
         _log.warning("[remote] manifest is not an object")
         return {}
@@ -142,7 +158,7 @@ def validate(data):
         if _suspicious_path(path):
             _log.warning("[remote] entry %s has a suspicious path %r", name, path)
             continue
-        if not _applies_to_this_build(entry):
+        if not applies(entry):
             continue
         cleaned = {"path": path, "revision": revision}
         font = entry.get("font")
@@ -158,6 +174,22 @@ def validate(data):
             cleaned["name"] = label.strip()
         usable[name] = cleaned
     return usable
+
+
+def bounds_problem(entry):
+    """Why an entry's min_app/max_app can apply to no build at all, or None."""
+    bounds = {}
+    for key in ("min_app", "max_app"):
+        text = entry.get(key)
+        if text is None:
+            continue
+        bound = version_tuple(text)
+        if not bound:
+            return f"{key} {text!r} is not a dotted version such as 1.9.49"
+        bounds[key] = bound
+    if len(bounds) == 2 and bounds["min_app"] > bounds["max_app"]:
+        return f"min_app {entry['min_app']} is above max_app {entry['max_app']}"
+    return None
 
 
 def _applies_to_this_build(entry):

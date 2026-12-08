@@ -85,6 +85,7 @@ balance.vN.json          патч баланса
 python scripts/publish_content.py --since v1.9.44 --packs all            # план: ничего не пишет
 python scripts/publish_content.py --since v1.9.44 --packs uk,de --publish
 python scripts/publish_content.py --since v1.9.44 --lang en --balance --publish
+python scripts/publish_content.py --retire gamedata --publish            # отозвать запись
 git add docs/content && git commit -m "content: uk pack v2" && git push
 python scripts/publish_content.py --check-live   # Pages реально раздаёт то, что в docs/content?
 ```
@@ -94,6 +95,19 @@ python scripts/publish_content.py --check-live   # Pages реально разд
 чекаут, отставший от опубликованного, к публикации не допускается (сначала
 `git pull`). `--check-live` после пуша подтверждает деплой побайтово: «запушено»
 и «раздаётся» — разные состояния, Pages собирается с лагом.
+
+Патч текста или баланса — это diff против `--since`, поэтому по умолчанию он
+ограничен ровно этой сборкой: `min_app` и `max_app` берутся из
+`game/version.py` на `--since` (расширить — `--min-app`/`--max-app`). Без
+`max_app` патч накладывался бы и на следующие APK, где эти значения уже
+другие. `--lang` принимает только встроенные в APK языки (`en`) — остальные
+публикуются пакетами. Пакет, содержимое которого не изменилось, новой ревизии
+не получает. `--retire` убирает запись из манифеста и запоминает её последнюю
+ревизию в блоке `retired` (клиенты его не читают), чтобы номер не
+переиспользовался. Перед записью итоговый манифест проходит клиентский
+валидатор: запись, которую клиенты выбросят, публикацию останавливает. Без
+fontTools пакеты не публикуются (`pip install -r requirements-dev.txt` или
+явный `--skip-glyph-check`).
 
 Скрипт прогоняет всё через тот же валидатор, что и устройство, и печатает, что
 отклонил.
