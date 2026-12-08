@@ -1,10 +1,41 @@
-# Build: 8
+# Build: 9
 """ui_helpers._item_card — item info card builder."""
 from ._imports import *  # noqa: F401,F403
+from ._item_cell import ITEM_INFO_CARD_H, fit_width_label
 from ._widgets import _auto_text_size
 from kivy.uix.scrollview import ScrollView
 from game.constants import FIGHTER_ATK_PER_STR, FIGHTER_HP_PER_VIT
 from game.passives import render_slots
+
+
+# ============================================================
+#  ENCHANTMENT TEXT
+# ============================================================
+#
+# One source for an enchantment's player-facing text: the entry in
+# ENCHANTMENT_TYPES, which data_loader translates from data_<lang>.json.
+# The engine's toast and event log read the same entry, so the enchant
+# screen, item cards, stats popup and toasts can no longer name one
+# enchantment two different ways.
+
+
+def enchant_display_name(ench_id):
+    """Localized enchantment name; a readable id if the type is unknown."""
+    import game.models as _m
+    ench = _m.ENCHANTMENT_TYPES.get(ench_id) or {}
+    return ench.get("name") or ench_id.replace("_", " ").title()
+
+
+def enchant_description(ench_id):
+    """Localized enchantment description ('' if there is none)."""
+    import game.models as _m
+    ench = _m.ENCHANTMENT_TYPES.get(ench_id) or {}
+    return ench.get("description", "")
+
+
+def enchant_tag(ench_id):
+    """'[Name]' marker shown next to an enchanted item's name, or ''."""
+    return f"[{enchant_display_name(ench_id)}]" if ench_id else ""
 
 
 # ============================================================
@@ -14,7 +45,6 @@ from game.passives import render_slots
 
 def build_item_info_card(item, subtitle=None, subtitle_color=None, fighter=None, equipped_on=None, on_tap=None):
     """Unified item info card — 3 rows: name, subtitle, total stats."""
-    import game.models as _m
     from game.models import item_display_name, calc_item_stats
     from game.widgets import BaseCard
 
@@ -25,11 +55,7 @@ def build_item_info_card(item, subtitle=None, subtitle_color=None, fighter=None,
     display_name = item_display_name(item) if slot in SLOTS else item.get("name", "?")
     upgrade_lvl = item.get("upgrade_level", 0)
     level_display = f"+{upgrade_lvl}" if upgrade_lvl > 0 else ""
-    ench = item.get("enchantment", "")
-    ench_display = ""
-    if ench:
-        ench_data = _m.ENCHANTMENT_TYPES.get(ench)
-        ench_display = f"[{ench_data['name']}]" if ench_data else f"[{ench}]"
+    ench_display = enchant_tag(item.get("enchantment", ""))
     if subtitle:
         slot_rarity = subtitle
     elif slot in SLOTS:
@@ -38,47 +64,37 @@ def build_item_info_card(item, subtitle=None, subtitle_color=None, fighter=None,
         slot_rarity = f"{t('slot_' + slot + '_upper')} [{t('rarity_' + rarity + '_upper')}]"
     s, a, v = calc_item_stats(item)
 
-    card = BaseCard(orientation="vertical", size_hint_y=None, height=dp(75),
+    card = BaseCard(orientation="vertical", size_hint_y=None, height=ITEM_INFO_CARD_H,
                     padding=[dp(12), dp(8)], spacing=dp(4))
     card.border_color = rcolor
 
     # Row 1: name | +level | [enchantment]
     row1 = BoxLayout(size_hint_y=0.35, spacing=dp(4))
-    name_lbl = AutoShrinkLabel(
+    row1.add_widget(fit_width_label(
         text=display_name, font_size=sp(12), bold=True, color=rcolor,
-        halign="left", size_hint_x=None, width=1,
-    )
-    name_lbl.bind(texture_size=lambda w, ts: setattr(w, 'width', ts[0]))
-    row1.add_widget(name_lbl)
-    level_lbl = AutoShrinkLabel(
+        halign="left",
+    ))
+    row1.add_widget(fit_width_label(
         text=level_display, font_size=sp(10), bold=True, color=ACCENT_GOLD,
-        halign="left", size_hint_x=None, width=dp(28),
-    )
-    level_lbl.bind(texture_size=lambda w, ts: setattr(w, 'width', ts[0]))
-    row1.add_widget(level_lbl)
-    ench_lbl = AutoShrinkLabel(
+        halign="left", width=dp(28),
+    ))
+    row1.add_widget(fit_width_label(
         text=ench_display, font_size=sp(11), bold=True, color=ACCENT_PURPLE,
-        halign="left", size_hint_x=None, width=1,
-    )
-    ench_lbl.bind(texture_size=lambda w, ts: setattr(w, 'width', ts[0]))
-    row1.add_widget(ench_lbl)
+        halign="left",
+    ))
     card.add_widget(row1)
 
     # Row 2: slot/rarity | equipped fighter
     row2 = BoxLayout(size_hint_y=0.25, spacing=dp(4))
-    sr_lbl = AutoShrinkLabel(
+    row2.add_widget(fit_width_label(
         text=slot_rarity, font_size=sp(11), color=subtitle_color or TEXT_MUTED,
-        halign="left", size_hint_x=None, width=1,
-    )
-    sr_lbl.bind(texture_size=lambda w, ts: setattr(w, 'width', ts[0]))
-    row2.add_widget(sr_lbl)
+        halign="left",
+    ))
     if equipped_on:
-        eq_lbl = AutoShrinkLabel(
+        row2.add_widget(fit_width_label(
             text=equipped_on, font_size=sp(11), bold=True, color=ACCENT_CYAN,
-            halign="left", size_hint_x=None, width=1,
-        )
-        eq_lbl.bind(texture_size=lambda w, ts: setattr(w, 'width', ts[0]))
-        row2.add_widget(eq_lbl)
+            halign="left",
+        ))
     card.add_widget(row2)
 
     # Row 3: stat icons
@@ -92,13 +108,10 @@ def build_item_info_card(item, subtitle=None, subtitle_color=None, fighter=None,
     if v > 0:
         stat_items.append(("sprites/icons/ic_vit.png", fmt_num(v)))
     for icon_src, val_text in stat_items:
-        lbl = AutoShrinkLabel(
+        row3.add_widget(fit_width_label(
             text=val_text, font_size=sp(10), bold=True, color=ACCENT_GREEN,
             halign="left", valign="middle",
-            size_hint_x=None, width=1,
-        )
-        lbl.bind(texture_size=lambda w, ts: setattr(w, 'width', ts[0]))
-        row3.add_widget(lbl)
+        ))
         row3.add_widget(Image(source=icon_src, fit_mode="contain",
                               size_hint=(None, 1), width=ico_h))
     if not (s or a or v):
@@ -125,7 +138,6 @@ def show_item_stats_popup(item):
     icons + numbers, which testers found unintuitive — this popup names each
     stat and explains the per-point effect.
     """
-    import game.models as _m
     from game.models import item_display_name, calc_item_stats
 
     rarity = item.get("rarity", "common")
@@ -152,9 +164,7 @@ def show_item_stats_popup(item):
 
     ench = item.get("enchantment", "")
     if ench:
-        ench_data = _m.ENCHANTMENT_TYPES.get(ench)
-        ench_name = ench_data["name"] if ench_data else ench
-        lines.append(t("item_enchant_line", name=ench_name))
+        lines.append(t("item_enchant_line", name=enchant_display_name(ench)))
 
     # Passives sit between the enchantment (also a granted power, but bought)
     # and the flavour text. Rule lines first, then the item's own prose, so a

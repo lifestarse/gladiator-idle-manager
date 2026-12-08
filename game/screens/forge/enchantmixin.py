@@ -1,19 +1,10 @@
-# Build: 1
+# Build: 2
 """ForgeScreen _EnchantMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
 
 
 class _EnchantMixin:
-    @staticmethod
-    def _get_enchant_display_name(ench_id):
-        loc_key = f"enchant_{ench_id}"
-        name = t(loc_key)
-        if name == loc_key:
-            ench_data = _m.ENCHANTMENT_TYPES.get(ench_id, {})
-            name = ench_data.get("name", ench_id.replace("_", " ").title())
-        return name
-
     def _show_enchant_view(self, source, idx, item, fighter=None):
         """Separate enchantment tab for a weapon item."""
         from kivy.uix.label import Label
@@ -42,7 +33,7 @@ class _EnchantMixin:
         # Current enchantment status
         current_ench = item.get("enchantment")
         if current_ench:
-            status_text = t("current_enchant", name=self._get_enchant_display_name(current_ench))
+            status_text = t("current_enchant", name=enchant_display_name(current_ench))
         else:
             status_text = t("no_enchant")
         grid.add_widget(AutoShrinkLabel(
@@ -59,7 +50,7 @@ class _EnchantMixin:
             sh_tier = ench_data.get("cost_shard_tier", 5)
             sh_count = ench_data.get("cost_shard_count", 100)
             can_afford = engine.gold >= gold_cost and engine.shards.get(sh_tier, 0) >= sh_count
-            ench_name = self._get_enchant_display_name(ench_id)
+            ench_name = enchant_display_name(ench_id)
 
             card = BC(orientation="vertical", size_hint_y=None, height=dp(130),
                       padding=[pad, dp(8)], spacing=dp(4))
@@ -79,11 +70,8 @@ class _EnchantMixin:
             bind_text_wrap(ench_name_lbl)
             card.add_widget(ench_name_lbl)
 
-            # Description (localized via enchant_desc_<id>; fallback to JSON)
-            loc_desc_key = f"enchant_desc_{ench_id}"
-            desc = t(loc_desc_key)
-            if desc == loc_desc_key:
-                desc = ench_data.get("description", "")
+            # Same localized source as the item cards and engine toasts.
+            desc = enchant_description(ench_id)
             if desc:
                 desc_lbl = Label(
                     text=desc, font_size="11sp", font_name='PixelFont', color=TEXT_MUTED,

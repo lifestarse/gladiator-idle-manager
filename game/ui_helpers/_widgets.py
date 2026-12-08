@@ -1,5 +1,8 @@
-# Build: 4
+# Build: 5
 """ui_helpers._widgets — widget factories: buttons, popups, labels, icons."""
+import os
+from functools import lru_cache
+
 from ._imports import *  # noqa: F401,F403
 
 
@@ -14,6 +17,12 @@ _CLASS_COLORS = {
 
 
 _ITEM_ICON_SLOTS = ("weapon", "armor", "accessory", "relic")
+# Resolved from this file, not the working directory: Kivy finds every other
+# sprite through resource_find, which also searches the script's directory,
+# so a cwd-relative existence check was the one lookup that failed when the
+# game was started from elsewhere.
+_PROJECT_ROOT = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", ".."))
 _EMPTY_STATE_ICON_ALPHA = 0.35
 
 
@@ -38,15 +47,17 @@ def build_empty_state(text, icon_src="sprites/icons/ic_swords.png",
     return box
 
 
+@lru_cache(maxsize=None)
 def item_icon_source(slot, rarity):
     """Sprite path for an item card icon, or '' when no art exists.
 
     The sprites/items/ set shipped with the game but was never shown in
-    the forge/inventory lists.
+    the forge/inventory lists. Cached: the sprite set is fixed at build
+    time and RV cells ask on every refresh.
     """
     if slot in _ITEM_ICON_SLOTS and rarity:
-        import os
-        path = os.path.join("sprites", "items", f"{slot}_{rarity}.png")
+        path = os.path.join(_PROJECT_ROOT, "sprites", "items",
+                            f"{slot}_{rarity}.png")
         return path if os.path.exists(path) else ""
     return ""
 
@@ -120,7 +131,11 @@ def _auto_text_size(label):
 
 
 def _diamond_label(amount, font_size="12sp", color=ACCENT_CYAN):
-    """BoxLayout with number + diamond icon (icon to the right), vertically centered."""
+    """Number + diamond icon (icon to the right), vertically centered.
+
+    Returns (widget, amount_label): keep the label to change the number
+    later instead of rebuilding the whole widget.
+    """
     from kivy.uix.anchorlayout import AnchorLayout
     anchor = AnchorLayout(size_hint=(1, 1), anchor_x="center", anchor_y="center")
     box = BoxLayout(
@@ -140,4 +155,4 @@ def _diamond_label(amount, font_size="12sp", color=ACCENT_CYAN):
         size_hint=(None, None), width=dp(18), height=dp(18),
     ))
     anchor.add_widget(box)
-    return anchor
+    return anchor, lbl

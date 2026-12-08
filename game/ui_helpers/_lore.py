@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """ui_helpers._lore — achievements list (AchievementCardView + RV refresh).
 
 build_achievement_card() and the legacy lore_grid branch of
@@ -57,13 +57,12 @@ class AchievementCardView(RecycleDataViewBehavior, BoxLayout):
             size_hint_x=0.3, anchor_x="center", anchor_y="center",
         )
         self._done_lbl = AutoShrinkLabel(
-            text=t("done_label"), font_size="12sp", bold=True,
+            font_size="12sp", bold=True,
             color=list(ACCENT_GREEN), halign="center", valign="middle",
             size_hint=(1, 1),
         )
-        # Diamond reward (constructed on demand; re-created for each card
-        # since _diamond_label may include inline Image widgets).
-        self._diamond_widget = None
+        # Diamond reward: built once, only its number changes per row.
+        self._diamond_widget, self._diamond_amount_lbl = _diamond_label(0)
         self._card.add_widget(self._reward_slot)
         self.add_widget(self._card)
 
@@ -84,17 +83,17 @@ class AchievementCardView(RecycleDataViewBehavior, BoxLayout):
         self._name_lbl.color = name_color
         self._desc_lbl.text = data.get('desc', '')
 
-        # Swap reward slot content
-        self._reward_slot.clear_widgets()
+        # Swap reward slot content. Text is set on every bind, not once in
+        # __init__: pooled views outlive a language switch.
         if unlocked:
-            if self._done_lbl.parent:
-                self._done_lbl.parent.remove_widget(self._done_lbl)
-            self._reward_slot.add_widget(self._done_lbl)
+            self._done_lbl.text = t("done_label")
+            shown = self._done_lbl
         else:
-            # Re-create diamond label (it contains an Image child that
-            # can't be reparented cleanly between refreshes)
-            self._diamond_widget = _diamond_label(data.get('diamonds', 0))
-            self._reward_slot.add_widget(self._diamond_widget)
+            self._diamond_amount_lbl.text = str(data.get('diamonds', 0))
+            shown = self._diamond_widget
+        if shown.parent is not self._reward_slot:
+            self._reward_slot.clear_widgets()
+            self._reward_slot.add_widget(shown)
 
 
 def _achievement_to_rv_data(ach):

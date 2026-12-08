@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """ui_helpers._perks_cells — perk tree cards + equip choice popup cells."""
 from ._imports import *  # noqa: F401,F403
 from ._widgets import bind_text_wrap
@@ -85,7 +85,7 @@ class PerkTreePerkCardView(RecycleDataViewBehavior, BoxLayout):
 
     def __init__(self, **kwargs):
         from kivy.uix.label import Label
-        from kivy.graphics import Color, Line
+        from kivy.graphics import Color, Line, Rectangle
         kwargs.setdefault('orientation', 'vertical')
         kwargs.setdefault('size_hint_y', None)
         kwargs.setdefault('height', dp(110))
@@ -95,10 +95,14 @@ class PerkTreePerkCardView(RecycleDataViewBehavior, BoxLayout):
         self._perk_id = ''
         self._fighter_idx = -1
 
+        # Card fill — the plain BoxLayout parent draws nothing, and without
+        # it the perk cards were the only transparent cards in the game.
+        # Square corners to match the 1px Line border below.
+        with self.canvas.before:
+            Color(*BG_CARD)
+            self._bg_rect = Rectangle(pos=self.pos, size=self.size)
         # Border — thin line around the card. We update the Color per row
         # (locked/unlockable/unlocked).
-        with self.canvas.before:
-            self._bg_color = Color(*BG_CARD)
         # Use a Kivy Line instruction for the 1px border; recolored per state.
         with self.canvas.after:
             self._border_color = Color(*BTN_DISABLED)
@@ -133,10 +137,8 @@ class PerkTreePerkCardView(RecycleDataViewBehavior, BoxLayout):
         self._btn_visible = True  # tracks whether button is currently in the layout
 
     def _sync_canvas(self, *args):
-        # Background rect
-        if self.canvas.before.children:
-            # Border line follows current rect
-            pass
+        self._bg_rect.pos = self.pos
+        self._bg_rect.size = self.size
         self._border_line.rectangle = [self.x, self.y, self.width, self.height]
 
     def _on_unlock(self):
