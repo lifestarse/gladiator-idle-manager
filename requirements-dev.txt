@@ -1,5 +1,7 @@
-# Developer tooling — not packaged into the APK (buildozer reads buildozer.spec).
-# fonttools drives the glyph coverage gate: tests/test_font_glyph_coverage.py
-# and scripts/publish_content.py; scripts/release_check.py fails without it.
+# Developer tooling and test-only dependencies (on top of requirements.txt);
+# not packaged into the APK (buildozer reads buildozer.spec).
 pytest
+# fonttools drives the glyph coverage gates (tests/_fonts.py,
+# tests/test_font_glyph_coverage.py) and scripts/publish_content.py;
+# scripts/release_check.py fails without it.
 fonttools

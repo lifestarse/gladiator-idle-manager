@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Tests for hire / train_to / give_item script actions.
 
 These wrap engine APIs (hire_gladiator, upgrade_gladiator, equip_item_on)
@@ -64,6 +64,7 @@ def test_hire_no_gold_no_op(eng):
     eng.fighters = []
     _run([Action("hire", [Const("mercenary")])], eng)  # free
     n_after_free = len(eng.fighters)
+    assert n_after_free == 1, "the first hire is free and must go through"
     eng.gold = 0
     _run([Action("hire", [Const("mercenary")])], eng)  # should no-op
     assert len(eng.fighters) == n_after_free
@@ -178,24 +179,47 @@ def test_give_item_no_gold_no_op(eng):
     assert f.equipment["weapon"] is None
 
 
-def test_give_item_each_slot(eng):
-    """All four slots can be filled via give_item."""
+# Slots the forge shop sells. Relics are not in ALL_FORGE_ITEMS (they drop
+# from expeditions into _m.RELICS), so give_item — a buy+equip — cannot
+# reach them; see test_give_item_relic_is_no_op.
+_SHOP_SLOTS = ("weapon", "armor", "accessory")
+
+
+def test_give_item_each_shop_slot(eng):
+    """Every slot the forge shop sells can be filled via give_item."""
     eng.gold = 10**9
     f = Fighter(fighter_class="mercenary")
     eng.fighters = [f]
-    for slot in ("weapon", "armor", "accessory", "relic"):
+    for slot in _SHOP_SLOTS:
         item_id = next(
             (it["id"] for it in _m.ALL_FORGE_ITEMS if it["slot"] == slot),
             None,
         )
-        if item_id is None:
-            continue
+        assert item_id is not None, f"forge sells nothing for slot {slot}"
         _run([
             ForEach("f", "fighters", body=[
                 Action("give_item", [LocalVar("f"), Const(item_id)]),
             ]),
         ], eng)
         assert f.equipment[slot] is not None, f"slot {slot} not filled"
+
+
+def test_give_item_relic_is_no_op(eng):
+    """Relics are not sold by the forge, so give_item with a relic id must
+    leave the slot and the gold alone rather than half-equip something."""
+    assert _m.RELICS, "relics not wired — data loading is broken"
+    relic_id = next(r["id"] for pool in _m.RELICS.values() for r in pool)
+    eng.gold = 10**9
+    f = Fighter(fighter_class="mercenary")
+    eng.fighters = [f]
+    gold_before = eng.gold
+    _run([
+        ForEach("f", "fighters", body=[
+            Action("give_item", [LocalVar("f"), Const(relic_id)]),
+        ]),
+    ], eng)
+    assert f.equipment.get("relic") is None
+    assert eng.gold == gold_before
 
 
 # ---------- combined / palette spec ----------

@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Acceptance gate for the CONTENT of data/languages/<lang>.json — the UI strings.
 
 test_i18n_data_quality.py guards data_XX.json (enemies, lore, injuries). This
@@ -17,10 +17,11 @@ Two kinds of rule live here:
 * MECHANICAL (placeholders, BBCode, stat abbreviations, coverage, script,
   uppercase, length) — enforced for every language, because breaking them is a
   bug in any language and half of them break formatting at runtime.
-* GLOSSARY (forbidden renderings) — enforced only for languages that declare a
-  column in scripts/i18n_glossary.json. A language that has not been
-  re-translated yet declares nothing and is not checked, so this gate can land
-  before the translation work finishes instead of after.
+* CONTENT (terminology, English leaks, casing, length) — enforced for every
+  language except the ones explicitly listed in IN_PROGRESS while they are
+  being re-translated. Every target language must have a column in
+  scripts/i18n_glossary.json; losing one (or the file) is a failure, not a
+  skip.
 
 Failures print the offending keys, not just a count: the next pass has to know
 what to fix.
@@ -80,8 +81,8 @@ def _lang(code):
 
 
 def _glossary():
-    if not GLOSSARY_PATH.exists():
-        return {}
+    # No exists() fallback: a missing glossary must stop the gate, not hand
+    # every content rule an empty terminology to pass against.
     with open(GLOSSARY_PATH, encoding="utf-8") as fh:
         return json.load(fh)
 
@@ -89,13 +90,12 @@ def _glossary():
 SRC = _lang(SOURCE)
 MST = _lang(MASTER)
 GLOSSARY = _glossary()
-# A language is held to the content rules once its terminology is decided.
-# Until then it is still carrying the 2026-07-01 machine output and failing it
-# on wording would only produce noise that nobody can act on; the mechanical
-# rules below apply to it regardless, because those break at runtime.
-REVIEWED = {code for code in TARGETS
-            if any(isinstance(spec, dict) and spec.get(code)
-                   for spec in GLOSSARY.get("terms", {}).values())}
+# Languages currently being re-translated from machine output. Only these are
+# excused from the content rules (failing them on wording mid-pass is noise
+# nobody can act on); the mechanical rules apply regardless, because those
+# break at runtime. Listed by hand on purpose: deriving it from the glossary
+# would let a lost glossary column quietly turn red gates into skips.
+IN_PROGRESS = frozenset()
 
 
 def _report(bad, rule, lang):
@@ -105,10 +105,9 @@ def _report(bad, rule, lang):
 
 
 def _require_reviewed(lang):
-    if lang not in REVIEWED:
-        pytest.skip(f"{lang} has no glossary column yet — still machine output "
-                    f"from {GLOSSARY.get('_gt_commit', '4db9012')}, "
-                    f"scheduled for a later translation pass")
+    if lang in IN_PROGRESS:
+        pytest.skip(f"{lang} is being re-translated (IN_PROGRESS) — still "
+                    f"machine output from {GLOSSARY.get('_gt_commit', '4db9012')}")
 
 
 def _prose(text):
@@ -333,9 +332,8 @@ def test_glossary_covers_every_target_language():
     covered = {code for code in TARGETS
                if any(isinstance(spec, dict) and spec.get(code)
                       for spec in terms.values())}
-    # Not an assertion on the full set yet — uk is the pilot and the remaining
-    # languages are translated in a later pass. This test exists to make that
-    # backlog visible in the test output rather than in someone's memory.
-    pending = sorted(set(TARGETS) - covered - {MASTER})
-    if pending:
-        pytest.skip(f"glossary columns still missing for: {', '.join(pending)}")
+    missing = sorted(set(TARGETS) - covered - {MASTER} - IN_PROGRESS)
+    assert not missing, (
+        f"glossary has no terminology column for: {', '.join(missing)} — "
+        f"restore it in {GLOSSARY_PATH.name} (or list the language in "
+        f"IN_PROGRESS while it is re-translated)")

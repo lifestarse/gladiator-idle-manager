@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Gate: every translated string must be drawable by the pixel font.
 
 The app registers two fonts, both named by
@@ -30,11 +30,10 @@ import json
 import os
 import re
 
-import pytest
+from tests._fonts import PIXEL_FONT_PATH, pixel_font_cmap
 
 _PROJ_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _LANG_DIR = os.path.join(_PROJ_ROOT, "data", "languages")
-_PIXEL_FONT = os.path.join(_PROJ_ROOT, "fonts", "PressStart2P-Regular.ttf")
 
 # Invisible by definition: a cmap check cannot speak for them (the pixel
 # font happens to map U+00AD, and would draw it as a visible hyphen), and
@@ -75,15 +74,8 @@ def _load(path):
         return json.load(f)
 
 
-def _pixel_font_cmap():
-    pytest.importorskip(
-        "fontTools", reason="fontTools not installed — glyph gate skipped")
-    from fontTools.ttLib import TTFont
-    return set(TTFont(_PIXEL_FONT).getBestCmap())
-
-
 def test_all_translated_strings_use_only_glyphs_present_in_pixel_font():
-    cmap = _pixel_font_cmap()
+    cmap = pixel_font_cmap()
     offenders = {}
     for path in _lang_files():
         for key, value in _iter_strings(_load(path)):
@@ -126,7 +118,7 @@ def test_gate_checks_the_font_the_app_actually_registers():
     """
     from game.localization import _BUNDLED_FONT_FILES
     registered = _BUNDLED_FONT_FILES.get("PixelFont")
-    assert registered and _norm(registered) == _norm(_PIXEL_FONT), (
+    assert registered and _norm(registered) == _norm(PIXEL_FONT_PATH), (
         "PixelFont registration changed — point this gate at the new file: "
         f"{_BUNDLED_FONT_FILES}"
     )

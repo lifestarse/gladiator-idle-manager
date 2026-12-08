@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Acceptance gate for the pure helpers of ``game.screens.scripts``.
 
 The package had no tests at all, on the assumption that a Kivy screen needs a
@@ -18,7 +18,6 @@ What that gap let through, all three shipped and survived a green run:
 The registry-driven tests below are parametrised off BUILTIN_ACTIONS and the
 palette so a newly added action or block kind is covered the moment it lands.
 """
-import dis
 import importlib
 import os
 
@@ -31,6 +30,7 @@ from game.scripting.ast_nodes import (
 )
 from game.scripting.builtins import BUILTIN_ACTIONS
 from game.screens.scripts import blocks, popups
+from tests._bytecode import global_loads, module_functions
 
 
 # Palette kinds that ``popups.open_block_palette`` offers directly. Actions get
@@ -369,28 +369,6 @@ def test_program_keys_stay_distinct_after_every_naming_path():
 
 # ---------- package-level name resolution ----------
 
-def _global_loads(code):
-    """Every module-global name ``code`` and its nested code objects read.
-
-    Recursing into co_consts matters here: almost every callback in this
-    package is a closure defined inside a method (``_rename``, ``_apply``,
-    ``_save``), and a closure resolves module globals exactly like its parent.
-    LOAD_FAST / LOAD_DEREF are locals and closure cells, so they are not
-    module-global lookups and never appear.
-    """
-    from types import CodeType
-
-    for instr in dis.get_instructions(code):
-        if instr.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
-            name = (instr.argval[1] if isinstance(instr.argval, tuple)
-                    else instr.argval)
-            if isinstance(name, str):
-                yield name
-    for const in code.co_consts:
-        if isinstance(const, CodeType):
-            yield from _global_loads(const)
-
-
 def test_scripts_package_names_resolve():
     """Every global a scripts module reads must exist in that module.
 
@@ -412,17 +390,8 @@ def test_scripts_package_names_resolve():
             continue
         mod = importlib.import_module(f"game.screens.scripts.{fname[:-3]}")
         mod_globals = set(vars(mod))
-        funcs = []
-        for obj in list(vars(mod).values()):
-            if callable(obj) and hasattr(obj, "__code__"):
-                funcs.append(obj)
-            elif isinstance(obj, type) and getattr(obj, "__module__", "") == mod.__name__:
-                funcs.extend(m for m in vars(obj).values()
-                             if callable(m) and hasattr(m, "__code__"))
-        for func in funcs:
-            if getattr(func, "__module__", None) != mod.__name__:
-                continue
-            for name in _global_loads(func.__code__):
+        for func in module_functions(mod):
+            for name in global_loads(func.__code__):
                 if name in mod_globals or name in builtin_names:
                     continue
                 problems.append(f"{fname}:{func.__qualname__} -> {name!r}")

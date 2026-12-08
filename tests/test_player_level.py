@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Player account level + feature unlock gates.
 
 Three levels of "level" exist in this game and they are easy to confuse:
@@ -183,10 +183,20 @@ def test_boss_victory_awards_the_boss_bonus_on_top(engine):
     assert engine.player_xp == flat + PLAYER_XP_PER_BOSS_KILL
 
 
-def test_xp_sources_are_all_wired(engine):
-    """All four sources the design calls for actually reach award_player_xp."""
+# A random.random() result above every expedition's danger and relic chance.
+HIGH_ROLL = 0.99
+
+
+def _record_xp(engine):
     seen = []
     engine.award_player_xp = lambda amount: seen.append(amount)
+    return seen
+
+
+def test_xp_sources_are_all_wired(engine):
+    """Arena and boss victories reach award_player_xp (expeditions and
+    achievements have their own wiring tests below)."""
+    seen = _record_xp(engine)
 
     class _R:
         outcome = "victory"
@@ -200,7 +210,41 @@ def test_xp_sources_are_all_wired(engine):
 
     engine._post_battle_check(_R())
     assert seen, "arena/boss victory must award XP"
-    assert PLAYER_XP_PER_EXPEDITION > 0 and PLAYER_XP_PER_ACHIEVEMENT > 0
+
+
+def test_returning_expedition_awards_xp(engine, monkeypatch):
+    import game.engine._expeditions as exp_mod
+    import game.models as _m
+    from game.models import Fighter
+
+    assert _m.EXPEDITIONS, "expeditions not wired — data loading is broken"
+    expedition = _m.EXPEDITIONS[0]
+    # Every roll lands high: survives the danger roll, no relic.
+    monkeypatch.setattr(exp_mod.random, "random", lambda: HIGH_ROLL)
+    fighter = Fighter(fighter_class="mercenary")
+    fighter.level = expedition["min_level"]
+    engine.fighters.append(fighter)
+    res = engine.send_on_expedition(len(engine.fighters) - 1, expedition["id"])
+    assert res.ok, res.message
+    fighter.expedition_end = 0.0  # already over
+
+    seen = _record_xp(engine)
+    assert engine.check_expeditions(), "expedition must have resolved"
+    assert PLAYER_XP_PER_EXPEDITION in seen
+
+
+def test_unlocked_achievement_awards_xp(engine, monkeypatch):
+    import game.engine._progression as prog_mod
+
+    probe = {"id": "xp_probe", "name": "XP Probe", "diamonds": 0,
+             "check": lambda _engine: True}
+    monkeypatch.setattr(prog_mod._ach_module, "ACHIEVEMENTS", [probe])
+
+    seen = _record_xp(engine)
+    newly = engine.check_achievements()
+
+    assert [a["id"] for a in newly] == ["xp_probe"]
+    assert PLAYER_XP_PER_ACHIEVEMENT in seen
 
 
 # --- persistence -----------------------------------------------------------

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Gate for the unified event log (Lore → Stats → Event Log).
 
 Four display bugs shipped here at once and none of them were caught by a
@@ -23,11 +23,10 @@ import json
 import os
 import re
 
-import pytest
+from tests._fonts import pixel_font_cmap
 
 _PROJ_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _LANG_DIR = os.path.join(_PROJ_ROOT, "data", "languages")
-_PIXEL_FONT = os.path.join(_PROJ_ROOT, "fonts", "PressStart2P-Regular.ttf")
 
 # Event types written by the engine as `self._log_event("<type>", ...)`.
 _LOG_EVENT_RE = re.compile(r'_log_event\(\s*["\']([a-z_]+)["\']')
@@ -179,15 +178,8 @@ def test_list_field_renders_names_not_a_bare_count():
 
 # ---------- 4. every glyph exists in the pixel font ----------
 
-def _pixel_font_cmap():
-    fontTools = pytest.importorskip(
-        "fontTools", reason="fontTools not installed — glyph gate skipped")
-    from fontTools.ttLib import TTFont
-    return set(TTFont(_PIXEL_FONT).getBestCmap())
-
-
 def test_evt_strings_use_only_glyphs_present_in_pixel_font():
-    cmap = _pixel_font_cmap()
+    cmap = pixel_font_cmap()
     offenders = {}
     for path in _lang_files():
         for key, value in _load(path).items():
@@ -205,7 +197,7 @@ def test_evt_strings_use_only_glyphs_present_in_pixel_font():
 
 def test_event_log_screen_literals_use_only_pixel_font_glyphs():
     """Catches the U+2500 divider that shipped as a row of tofu squares."""
-    cmap = _pixel_font_cmap()
+    cmap = pixel_font_cmap()
     path = os.path.join(_PROJ_ROOT, "game", "screens", "lore",
                         "event_logs_mixin.py")
     with open(path, "r", encoding="utf-8") as f:
