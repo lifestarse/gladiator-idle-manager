@@ -1,12 +1,16 @@
-# Build: 3
+# Build: 4
 """Tests for data translations (achievements, expeditions, tutorial, enemies, etc.)."""
 import json
 import re
+from pathlib import Path
+
 import pytest
 from game.engine import GameEngine
 from game.localization import set_language, get_language, t, SUPPORTED_LANGUAGES
 from game.data_loader import data_loader
 import game.achievements as A
+
+_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 
 @pytest.fixture(autouse=True)
@@ -136,6 +140,13 @@ def test_data_sections_contain_cyrillic(lang):
     assert bool(cyrillic_pattern.search(mutators[0].get("description", "")))
 
 
+def _load_base_data(filename):
+    """English base data file, resolved from the repo rather than the cwd so
+    the test runs the same from any working directory."""
+    with open(_DATA_DIR / filename, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 @pytest.mark.parametrize("lang", ["ru", "uk"])
 def test_data_sections_anti_placeholder_against_english_base(lang):
     """Spot check 3-5 entries per section ensuring translated text is not equal to base English."""
@@ -144,9 +155,9 @@ def test_data_sections_anti_placeholder_against_english_base(lang):
     data_loader.load_all()
     data_loader.apply_translations(lang)
 
-    base_enemies = json.load(open("data/enemies.json", encoding="utf-8"))["enemies"]
-    base_injuries = json.load(open("data/injuries.json", encoding="utf-8"))["injuries"]
-    base_lore = json.load(open("data/lore.json", encoding="utf-8"))["entries"]
+    base_enemies = _load_base_data("enemies.json")["enemies"]
+    base_injuries = _load_base_data("injuries.json")["injuries"]
+    base_lore = _load_base_data("lore.json")["entries"]
 
     # Enemies spot check (5 entries)
     enemies = data_loader.enemies

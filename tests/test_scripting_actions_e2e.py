@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """End-to-end action tests against a real GameEngine.
 
 The existing ``test_scripting_interp.py`` exercises actions against minimal
@@ -205,25 +205,26 @@ def test_forge_upgrade_calls_upgrade_item(live_engine):
     assert item_arg["id"] == "any"
 
 
-def test_forge_upgrade_blocked_when_battle_active(live_engine):
+def test_forge_upgrade_blocked_when_battle_active(live_engine, monkeypatch):
     """Defensive: forge_upgrade should be a no-op mid-battle to avoid
-    interfering with combat math."""
+    interfering with combat math (it changes cached battle stats)."""
     rec = _install_spy(live_engine, "upgrade_item")
     from game.scripting.builtins import BUILTIN_ACTIONS
     f = live_engine.fighters[0]
-    f.equipment["weapon"] = {"id": "any", "slot": "weapon"}
-    # Force battle_active via the actual battle manager rather than setattr
-    # (the attribute is a computed property). We just stub the attribute on
-    # this engine instance using a property-like dict lookup trick: monkeypatch
-    # the class would work but is heavy; instead we set an instance attribute
-    # that shadows the class property (works because Python instance dict wins
-    # over class dict for ordinary attributes, though not for true properties —
-    # so we fall back to constructing a mock that returns True).
-    type(live_engine).__getattribute__  # sanity touch
-    # Easier: bypass property by setting __dict__ directly only if it's not a
-    # real property. If it IS a property the test can't easily flip it; in
-    # that case _forge_upgrade still respects it via getattr.
-    # We test the OTHER guard: missing item -> no-op.
+    f.equipment["weapon"] = {"id": "any", "slot": "weapon", "upgrade_level": 0}
+    # battle_active is a computed property on the engine, so flip it on the
+    # class; monkeypatch puts the real one back after the test.
+    monkeypatch.setattr(type(live_engine), "battle_active",
+                        property(lambda self: True))
+    assert live_engine.battle_active is True
+    BUILTIN_ACTIONS["forge_upgrade"]["fn"](live_engine, f, "weapon")
+    assert rec["count"] == 0, "forge_upgrade must no-op while a battle runs"
+
+
+def test_forge_upgrade_no_op_when_slot_empty(live_engine):
+    rec = _install_spy(live_engine, "upgrade_item")
+    from game.scripting.builtins import BUILTIN_ACTIONS
+    f = live_engine.fighters[0]
     f.equipment["weapon"] = None
     BUILTIN_ACTIONS["forge_upgrade"]["fn"](live_engine, f, "weapon")
     assert rec["count"] == 0, "forge_upgrade should no-op when nothing equipped"
@@ -324,25 +325,36 @@ def test_stop_arena_battle_no_op_when_idle(live_engine):
     assert live_engine.battle_active is False
 
 
+def _send_on_fake_expedition(fighter):
+    fighter.on_expedition = True
+    fighter.expedition_id = "exp_test"
+    fighter.expedition_end = 9_999_999_999.0
+
+
 def test_stop_expedition_recalls_fighters(live_engine):
     """stop_expedition zeros out on_expedition/expedition_id/expedition_end
     for every fighter currently on an expedition. No reward, no danger roll.
     """
-    from game.scripting.builtins import BUILTIN_ACTIONS
-    # Fake-state two fighters as if they were on expeditions
     f = live_engine.fighters[0]
-    f.on_expedition = True
-    f.expedition_id = "exp_test"
-    f.expedition_end = 9_999_999_999.0
+    _send_on_fake_expedition(f)
     cancelled = live_engine.stop_expedition()
     assert cancelled == 1
     assert f.on_expedition is False
     assert f.expedition_id is None
     assert f.expedition_end == 0.0
-    # And the script-level wrapper does the same thing — runs cleanly with no
-    # fighters left on expedition (idempotent).
+
+
+def test_stop_expedition_action_recalls_through_engine(live_engine):
+    """The script-level wrapper must itself reach engine.stop_expedition —
+    run it while a fighter is actually out, not after the engine already
+    recalled everyone."""
+    from game.scripting.builtins import BUILTIN_ACTIONS
+    f = live_engine.fighters[0]
+    _send_on_fake_expedition(f)
     BUILTIN_ACTIONS["stop_expedition"]["fn"](live_engine)
-    assert all(not getattr(fi, "on_expedition", False) for fi in live_engine.fighters)
+    assert f.on_expedition is False
+    assert f.expedition_id is None
+    assert f.expedition_end == 0.0
 
 
 def test_stop_expedition_no_op_when_no_active(live_engine):

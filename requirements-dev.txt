@@ -1,0 +1,4 @@
+# Test-only dependencies (on top of requirements.txt).
+pytest
+# Glyph gates read the PressStart2P cmap (tests/_fonts.py).
+fonttools

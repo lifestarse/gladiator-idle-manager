@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """ScriptManager tests: trigger dispatch, persistence, error isolation."""
 import pytest
 
@@ -93,11 +93,25 @@ def test_on_battle_end_runs_only_battle_programs():
                 body=[Action("bench", [LocalVar("f")])],
                 where=BinOp(">=", FighterField(LocalVar("f"), "fatigue"), Const(80))),
     ]))
-    m.add_program(Program("p2", trigger=Trigger.ON_DEMAND, body=[
-        Action("activate", [LocalVar("f")])  # would crash, no f local
-    ]))
+    # Other triggers get an observable, error-free side effect: ScriptManager
+    # isolates failures per program, so a crashing body would only land in
+    # last_errors and could not prove these never ran.
+    others = [
+        Program("p2", trigger=Trigger.ON_DEMAND, body=[
+            Assign("global", "p2_ran", Const(1)),
+        ]),
+        Program("p3", trigger=Trigger.ON_TICK, body=[
+            Assign("global", "p3_ran", Const(1)),
+        ]),
+    ]
+    for p in others:
+        m.add_program(p)
     m.on_battle_end(e)
     assert f.is_active is False
+    assert "p2_ran" not in m.g_vars
+    assert "p3_ran" not in m.g_vars
+    assert all(m.last_run_for(p) is None for p in others)
+    assert not m.last_errors
 
 
 def test_disabled_program_skipped():

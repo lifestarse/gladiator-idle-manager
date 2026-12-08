@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Per-item passive effects — registry, compiler, wiring and remote patching.
 
 The vertical slice this covers: a definition in data/item_passives.json becomes
@@ -23,6 +23,7 @@ from game import passives
 from game.passives import _validate as passives_validate
 from game.passives._registry import (CATEGORY_STATIC, CATEGORY_TRIGGERED,
                                      PassiveKind, register_kind)
+from tests._fonts import pixel_font_cmap
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFS_PATH = os.path.join(ROOT, "data", "item_passives.json")
@@ -573,6 +574,11 @@ def test_render_substitutes_the_declared_l10n_args(engine):
         set_language(previous)
 
 
+# Probe values for placeholder checks: one distinct three-digit value per
+# argument, so no value is a substring of another.
+PLACEHOLDER_PROBE_BASE = 701
+
+
 def test_every_kind_has_a_template_that_formats_in_every_language():
     """t() returns the key on a miss and swallows format errors, so a missing
     or mis-placeholdered template shows up to the player as raw
@@ -585,16 +591,18 @@ def test_every_kind_has_a_template_that_formats_in_every_language():
         for lang in SUPPORTED_LANGUAGES:
             set_language(lang)
             for kind, kind_def in passives.PASSIVE_KINDS.items():
-                args = {kwarg: "7" for kwarg, _p, _m in kind_def.l10n_args}
+                # A distinct value per placeholder, so a template that drops
+                # one of several arguments cannot hide behind the others.
+                args = {kwarg: str(PLACEHOLDER_PROBE_BASE + i)
+                        for i, (kwarg, _p, _m) in enumerate(kind_def.l10n_args)}
                 from game.localization import t
                 rendered = t(kind_def.l10n, **args)
                 if rendered == kind_def.l10n:
                     bad.append(f"{lang}: no template for {kind}")
                     continue
-                for kwarg in args:
-                    if "7" not in rendered:
+                for kwarg, value in args.items():
+                    if value not in rendered:
                         bad.append(f"{lang}: {kind} dropped {{{kwarg}}}")
-                        break
     finally:
         set_language(previous)
     assert not bad, "\n".join(bad)
@@ -731,14 +739,7 @@ def test_locked_template_formats_where_authored():
 def test_marker_glyph_exists_in_the_ui_font():
     """PixelFont (PressStart2P) is the default for the grid labels and does not
     carry ◆ or ⚠ — a marker it cannot render would ship as tofu."""
-    fonttools = pytest.importorskip("fontTools.ttLib")
-    font = fonttools.TTFont(os.path.join(ROOT, "fonts",
-                                         "PressStart2P-Regular.ttf"),
-                            fontNumber=0, lazy=True)
-    covered = set()
-    for table in font["cmap"].tables:
-        covered |= set(table.cmap)
-    assert ord(passives.PASSIVE_MARK) in covered
+    assert ord(passives.PASSIVE_MARK) in pixel_font_cmap()
 
 
 # ------------------------------------------------ content variety gate

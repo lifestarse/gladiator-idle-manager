@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Battle determinism — with a fixed random.seed, a battle resolution
 must match across runs. Guards against subtle side-effect-ordering bugs.
 """
@@ -39,16 +39,21 @@ def _run_battle(seed):
             pass
 
 
+# Enough seeds that "every trace identical" can only mean the battle ignores
+# the seeded RNG; any single pair may legitimately coincide on a short fight.
+DIVERGENCE_SEEDS = range(5)
+
+
 def test_battle_deterministic_same_seed():
     out1 = _run_battle(42)
     out2 = _run_battle(42)
+    assert out1, "battle produced no turns — nothing was compared"
     assert out1 == out2, "Battle diverged with identical seed"
 
 
-def test_battle_different_seeds_likely_differ():
-    """Not strictly required, but sanity-check: seed 1 and seed 99 should
-    almost never produce identical 20-turn traces."""
-    out1 = _run_battle(1)
-    out2 = _run_battle(99)
-    # Allow equality (tiny battles end fast), but assert at least one ran.
-    assert out1 or out2
+def test_battle_outcome_depends_on_seed():
+    """The flip side of determinism: if the battle stops drawing from the
+    seeded RNG (an unseeded Random() instance, a hardcoded roll), every seed
+    yields the same trace and the same-seed test above passes vacuously."""
+    traces = {tuple(_run_battle(seed)) for seed in DIVERGENCE_SEEDS}
+    assert len(traces) > 1, "every seed produced the same battle trace"

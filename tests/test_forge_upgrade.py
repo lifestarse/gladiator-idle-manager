@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Forge upgrade + enchant tests.
 
 Covers the previously-untested paths:
@@ -7,25 +7,38 @@ Covers the previously-untested paths:
 - enchant_weapon: gold+shard debit, enchantment key set, counter incremented
 - enchant slot guard (armor can't be enchanted)
 """
-import pytest
-
 from game.engine import GameEngine
 import game.models as _m
 
 
+# Raised on the owner so the accessory's per-level HP bonus (a percentage
+# of the stat pool, truncated to int) is visibly above zero.
+HIGH_VITALITY = 100
+
+
+def _common_template(pool, what):
+    """Pick a common item from a wired forge pool. The engine fixture always
+    wires data, so an empty pool is a broken loader and must fail loudly,
+    not turn into a skip."""
+    assert pool, f"no {what} wired — data loading is broken"
+    return next((it for it in pool if it.get("rarity") == "common"), pool[0])
+
+
 def _find_weapon_template():
-    """Pick any common weapon from loaded JSON data as a safe upgrade target."""
-    for w in _m.FORGE_WEAPONS:
-        if w.get("rarity") == "common":
-            return w
-    return _m.FORGE_WEAPONS[0] if _m.FORGE_WEAPONS else None
+    return _common_template(_m.FORGE_WEAPONS, "weapons")
 
 
 def _find_armor_template():
-    for a in _m.FORGE_ARMOR:
-        if a.get("rarity") == "common":
-            return a
-    return _m.FORGE_ARMOR[0] if _m.FORGE_ARMOR else None
+    return _common_template(_m.FORGE_ARMOR, "armor")
+
+
+def _find_accessory_template():
+    return _common_template(_m.FORGE_ACCESSORIES, "accessories")
+
+
+def _first_enchantment():
+    assert _m.ENCHANTMENT_TYPES, "no enchantments wired — data loading is broken"
+    return next(iter(_m.ENCHANTMENT_TYPES.items()))
 
 
 # ---- upgrade_item ---------------------------------------------------------
@@ -33,8 +46,6 @@ def _find_armor_template():
 
 def test_upgrade_increments_level_and_debits_shards(engine):
     tmpl = _find_weapon_template()
-    if tmpl is None:
-        pytest.skip("no weapons wired")
     item = dict(tmpl)
     item["upgrade_level"] = 0
     engine.inventory.append(item)
@@ -50,8 +61,6 @@ def test_upgrade_increments_level_and_debits_shards(engine):
 
 def test_upgrade_rejects_at_max_level(engine):
     tmpl = _find_weapon_template()
-    if tmpl is None:
-        pytest.skip("no weapons wired")
     item = dict(tmpl)
     # Common rarity maxes out at +5
     item["upgrade_level"] = 5
@@ -67,8 +76,6 @@ def test_upgrade_rejects_at_max_level(engine):
 
 def test_upgrade_rejects_without_shards(engine):
     tmpl = _find_weapon_template()
-    if tmpl is None:
-        pytest.skip("no weapons wired")
     item = dict(tmpl)
     item["upgrade_level"] = 0
     engine.inventory.append(item)
@@ -83,12 +90,10 @@ def test_upgrade_rejects_without_shards(engine):
 
 def test_relic_upgrade_costs_10x_shards(engine):
     """Relic slot has shard_multiplier=10 — upgrading +1 should cost 10 tier-1 shards."""
-    if not _m.RELICS:
-        pytest.skip("no relics wired")
+    assert _m.RELICS, "no relics wired — data loading is broken"
     # Pick first relic of any rarity
     relic_list = next(iter(_m.RELICS.values()))
-    if not relic_list:
-        pytest.skip("relic pool empty")
+    assert relic_list, "relic pool empty"
     item = dict(relic_list[0])
     item["upgrade_level"] = 0
     engine.inventory.append(item)
@@ -109,8 +114,6 @@ def test_upgrade_equipped_weapon_keeps_owner_hp_consistent(engine):
     so hire one explicitly to give the upgrade an equipment owner to find.
     """
     tmpl = _find_weapon_template()
-    if tmpl is None:
-        pytest.skip("no weapons wired")
     engine.gold = 10**9
     engine.hire_gladiator("mercenary")
     fighter = engine.fighters[0]
@@ -127,15 +130,37 @@ def test_upgrade_equipped_weapon_keeps_owner_hp_consistent(engine):
     assert fighter.hp <= fighter.max_hp
 
 
+def test_upgrade_equipped_accessory_raises_owner_hp_by_the_gain(engine):
+    """Accessory upgrades add max HP; upgrade_item must hand the owner the
+    same amount of current HP (the hp_gain branch), never past max_hp."""
+    tmpl = _find_accessory_template()
+    engine.gold = 10**9
+    engine.hire_gladiator("mercenary")
+    fighter = engine.fighters[0]
+    fighter.vitality = HIGH_VITALITY
+    item = dict(tmpl)
+    item["upgrade_level"] = 0
+    fighter.equip_item(item)
+    fighter.hp = fighter.max_hp // 2
+    hp_before, max_before = fighter.hp, fighter.max_hp
+    engine.shards = {1: 10, 2: 10, 3: 10, 4: 10, 5: 10}
+
+    result = engine.upgrade_item(fighter.equipment["accessory"])
+
+    assert result.ok, result.message
+    gain = fighter.max_hp - max_before
+    assert gain > 0, "accessory upgrade should raise max HP"
+    assert fighter.hp == hp_before + gain
+    assert fighter.hp <= fighter.max_hp
+
+
 # ---- enchant_weapon -------------------------------------------------------
 
 
 def test_enchant_sets_key_and_debits_resources(engine):
     tmpl = _find_weapon_template()
-    if tmpl is None or not _m.ENCHANTMENT_TYPES:
-        pytest.skip("no weapons/enchantments wired")
     # Pick any enchantment; we'll pay whatever it costs
-    ench_id, ench_def = next(iter(_m.ENCHANTMENT_TYPES.items()))
+    ench_id, ench_def = _first_enchantment()
     item = dict(tmpl)
     engine.inventory.append(item)
     engine.gold = ench_def["cost_gold"] + 1000
@@ -159,9 +184,7 @@ def test_enchant_sets_key_and_debits_resources(engine):
 def test_enchant_rejects_non_weapon_slot(engine):
     """Armor can't be enchanted — slot guard must kick in before charging anything."""
     armor_tmpl = _find_armor_template()
-    if armor_tmpl is None or not _m.ENCHANTMENT_TYPES:
-        pytest.skip("no armor/enchantments wired")
-    ench_id = next(iter(_m.ENCHANTMENT_TYPES))
+    ench_id, _ench_def = _first_enchantment()
     item = dict(armor_tmpl)
     engine.inventory.append(item)
     engine.gold = 10**9
@@ -178,8 +201,6 @@ def test_enchant_rejects_non_weapon_slot(engine):
 
 def test_enchant_rejects_unknown_enchantment(engine):
     tmpl = _find_weapon_template()
-    if tmpl is None:
-        pytest.skip("no weapons wired")
     item = dict(tmpl)
     engine.inventory.append(item)
     engine.gold = 10**9
@@ -192,9 +213,7 @@ def test_enchant_rejects_unknown_enchantment(engine):
 
 def test_enchant_rejects_without_gold(engine):
     tmpl = _find_weapon_template()
-    if tmpl is None or not _m.ENCHANTMENT_TYPES:
-        pytest.skip("no weapons/enchantments wired")
-    ench_id, ench_def = next(iter(_m.ENCHANTMENT_TYPES.items()))
+    ench_id, ench_def = _first_enchantment()
     item = dict(tmpl)
     engine.inventory.append(item)
     engine.gold = ench_def["cost_gold"] // 2  # definitely not enough

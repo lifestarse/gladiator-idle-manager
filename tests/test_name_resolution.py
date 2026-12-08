@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Catch NameErrors that would only fire at runtime (on actual Kivy
 event) by walking every method's co_names and checking each global
 lookup resolves in the defining module's namespace.
@@ -8,9 +8,9 @@ This is the test that would have caught the v1.9.11 regression where
 split screen package.
 """
 import builtins
-import dis
-import inspect
 import sys
+
+from tests._bytecode import class_functions, global_loads, module_functions
 
 
 _BUILTIN_NAMES = set(dir(builtins))
@@ -18,21 +18,6 @@ _BUILTIN_NAMES = set(dir(builtins))
 
 def _module_of(cls):
     return sys.modules.get(cls.__module__)
-
-
-def _global_loads(func):
-    """Yield every name that the function tries to resolve as a module
-    global (LOAD_GLOBAL / LOAD_NAME opcodes). Skips LOAD_ATTR which also
-    appears in co_names but is attribute access, not global lookup.
-    """
-    for instr in dis.get_instructions(func):
-        if instr.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
-            arg = instr.argval
-            # Python 3.11+ encodes a "push NULL" flag in the name tuple.
-            if isinstance(arg, tuple):
-                arg = arg[1]
-            if isinstance(arg, str):
-                yield arg
 
 
 def _check_class(cls, allow_missing=()):
@@ -46,10 +31,8 @@ def _check_class(cls, allow_missing=()):
     mod_globals = set(vars(mod).keys())
 
     problems = []
-    for name, method in inspect.getmembers(cls, predicate=inspect.isfunction):
-        if not method.__qualname__.startswith(cls.__name__ + "."):
-            continue
-        for referenced in _global_loads(method):
+    for method in class_functions(cls):
+        for referenced in global_loads(method.__code__):
             if referenced in mod_globals or referenced in _BUILTIN_NAMES:
                 continue
             if referenced in allow_missing:
@@ -106,11 +89,44 @@ def test_no_missing_class_attrs_from_splits():
     assert not missing, f"Split classes missing class-level constants: {missing}"
 
 
+def test_walker_sees_nested_code_and_wrapped_functions():
+    """The gates below are only as good as the walker: a global read inside a
+    comprehension, lambda, nested def, staticmethod or property must count,
+    and so must one in a module-level function."""
+    import types
+
+    mod = types.ModuleType("walker_probe")
+    exec(
+        "class Probe:\n"
+        "    def comp(self):\n"
+        "        return [MISSING_COMP for _ in self]\n"
+        "    @staticmethod\n"
+        "    def static():\n"
+        "        return MISSING_STATIC\n"
+        "    @property\n"
+        "    def prop(self):\n"
+        "        return (lambda: MISSING_LAMBDA)()\n"
+        "def top():\n"
+        "    def callback():\n"
+        "        return MISSING_NESTED\n"
+        "    return callback\n",
+        vars(mod),
+    )
+    seen = {name for func in module_functions(mod)
+            for name in global_loads(func.__code__)}
+    assert {"MISSING_COMP", "MISSING_STATIC", "MISSING_LAMBDA",
+            "MISSING_NESTED"} <= seen
+
+
 def test_cross_package_name_resolution():
-    """Walk every submodule of every split package and flag any method
-    that does LOAD_GLOBAL on a name defined in a sibling submodule but
-    not imported. This is the test that would have caught the
-    NavBar/NavButton/theme/etc. crashes that only fire on clock tick.
+    """Walk every submodule of every split package and flag any function
+    (module-level, method, static/class method, property accessor, and the
+    closures/lambdas/comprehensions nested in them) that does LOAD_GLOBAL on
+    a name defined in a sibling submodule but not imported. A submodule that
+    fails to import is a finding too, not something to step over.
+
+    This is the test that would have caught the NavBar/NavButton/theme/etc.
+    crashes that only fire on clock tick.
     """
     import os
     import importlib
@@ -122,6 +138,7 @@ def test_cross_package_name_resolution():
         "game.battle", "game.passives",
         "game.screens.roster", "game.screens.forge", "game.screens.arena",
         "game.screens.lore", "game.screens.more",
+        "game.ads", "game.remote_content",
     ]
 
     # Names we intentionally resolve via lazy-import-inside-function:
@@ -143,7 +160,8 @@ def test_cross_package_name_resolution():
                 continue
             try:
                 mod = importlib.import_module(f"{pkg_name}.{fn[:-3]}")
-            except Exception:
+            except Exception as e:  # any import failure is a finding here
+                issues.append(f"{pkg_name}.{fn[:-3]}: import FAIL {e}")
                 continue
             submods.append(mod)
             for name in vars(mod):
@@ -151,29 +169,16 @@ def test_cross_package_name_resolution():
 
         for mod in submods:
             mod_globals = set(vars(mod).keys())
-            for name, obj in list(vars(mod).items()):
-                if not isinstance(obj, type):
-                    continue
-                if obj.__module__ != mod.__name__:
-                    continue
-                for meth_name, m in vars(obj).items():
-                    if not callable(m) or not hasattr(m, "__code__"):
+            for func in module_functions(mod):
+                for n in global_loads(func.__code__):
+                    if n in mod_globals or n in _BUILTIN_NAMES:
                         continue
-                    for instr in dis.get_instructions(m):
-                        if instr.opname not in ("LOAD_GLOBAL", "LOAD_NAME"):
-                            continue
-                        n = instr.argval[1] if isinstance(instr.argval, tuple) else instr.argval
-                        if not isinstance(n, str):
-                            continue
-                        if n in mod_globals or n in _BUILTIN_NAMES:
-                            continue
-                        if n in LAZY_OK:
-                            continue
-                        if n in defined_in:
-                            issues.append(
-                                f"{pkg_name}.{os.path.basename(mod.__file__)[:-3]}."
-                                f"{obj.__name__}.{meth_name} uses {n!r} "
-                                f"(defined in sibling {defined_in[n]})"
-                            )
+                    if n in LAZY_OK:
+                        continue
+                    if n in defined_in:
+                        issues.append(
+                            f"{mod.__name__}.{func.__qualname__} uses {n!r} "
+                            f"(defined in sibling {defined_in[n]})"
+                        )
 
     assert not issues, "Cross-package name-resolution issues:\n  " + "\n  ".join(issues)

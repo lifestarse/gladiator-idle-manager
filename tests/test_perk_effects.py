@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Perk effect plumbing — covers the previously-dead types brought online:
 reduce_injury_severity, bonus_gold_pct, on_dodge_counter (incl. *_upgrade),
 plus the generic upgrade-replaces-base mechanism.
@@ -96,24 +96,50 @@ def test_pick_random_injury_severity_downgrade_with_chance_one():
     )
 
 
-def test_check_permadeath_reads_perk():
-    """Bone Setter (medicus, T3, 30%) must feed into pick_random_injury."""
+def _spy_on_injury_picker(monkeypatch):
+    """Record the kwargs check_permadeath hands to pick_random_injury, with
+    the death roll forced off so only the injury path runs."""
+    calls = []
+    real_pick = data_loader.pick_random_injury
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return real_pick(*args, **kwargs)
+
+    monkeypatch.setattr(data_loader, "pick_random_injury", spy)
+    monkeypatch.setattr(Fighter, "death_chance", property(lambda self: 0.0))
+    return calls
+
+
+def test_check_permadeath_reads_perk(monkeypatch):
+    """Bone Setter (medicus, T3, 30%) must feed into pick_random_injury.
+
+    The severity skew itself is covered by the picker test above; this one
+    holds the wiring: check_permadeath has to hand the perk value to the
+    picker, or the perk silently does nothing again.
+    """
     f = Fighter(fighter_class="medicus")
     f.unlocked_perks.append("med_bone_setter")
     assert f.get_perk_effects("reduce_injury_severity") == pytest.approx(0.30)
-    # Run check_permadeath many times with seed; we just need it to not
-    # raise. The actual severity-skew is covered by the picker test.
-    for seed in range(30):
-        random.seed(seed)
-        # rig: ensure non-fatal — reset injuries each time
-        f.injuries = []
-        f.alive = True
-        f.hp = f.max_hp
-        # stub away the death roll path: test only injury path
-        # (death_chance stays small by default)
-        died, inj_id = f.check_permadeath()
-        if not died:
-            assert inj_id is not None
+
+    calls = _spy_on_injury_picker(monkeypatch)
+
+    died, inj_id = f.check_permadeath()
+
+    assert not died
+    assert inj_id is not None
+    assert len(calls) == 1
+    assert calls[0].get("severity_reduction_chance") == pytest.approx(0.30)
+
+
+def test_check_permadeath_without_perk_passes_no_reduction(monkeypatch):
+    """Control: a fighter without the perk must not get a reduction chance."""
+    f = Fighter(fighter_class="mercenary")
+    calls = _spy_on_injury_picker(monkeypatch)
+
+    f.check_permadeath()
+
+    assert calls and not calls[0].get("severity_reduction_chance")
 
 
 # ---------------------------------------------------------------------------
