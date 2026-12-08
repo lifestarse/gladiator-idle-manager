@@ -1,4 +1,4 @@
-# Build: 12
+# Build: 13
 """ScriptsScreen + ScriptEditorScreen.
 
 Layout shell (background, TopBar, top toolbar buttons, separator,
@@ -16,9 +16,11 @@ Those have to be defined on this class even when they're one-liners,
 otherwise the on_press wires throw at first tap.
 """
 from __future__ import annotations
+import dataclasses
 import logging
 
 from ._screen_imports import *  # noqa: F401,F403
+from game.constants import RUN_TOGGLE_TAP_GUARD
 from game.scripting.ast_nodes import Program, Trigger, If, While, ForEach
 from game.scripting.manager import COPY_MARKER
 from game.scripting import labels as L
@@ -48,6 +50,12 @@ SNAPSHOT_DEBOUNCE_S = 1.0
 # does on a script — far more would just hide which step they need to undo
 # back to anyway.
 UNDO_MAX = 50
+
+# Program fields kept out of the undo history. `enabled` is runtime state that
+# Run/Stop flips outside the edit flow: in a snapshot it made the first Undo
+# after a Run "revert" nothing but that flag, and a restore must not
+# re-enable a program the user stopped (or the reverse).
+HISTORY_EXCLUDED_FIELDS = ("enabled",)
 
 
 # Width of the status/label column the program cards lay text into. The cards
@@ -102,13 +110,16 @@ class _SaveDebounceMixin:
 
     def _do_save(self, *_):
         self._save_clock = None
+        # save_async: the snapshot is built here, the JSON + disk write run on
+        # the engine's save worker — the synchronous path costs 100-300 ms on
+        # a large save (see App._auto_save).
         try:
-            App.get_running_app().engine.save()
+            App.get_running_app().engine.save_async()
         except Exception as exc:
             _log.warning("scripts save failed: %s", exc)
 
     def _flush_save_now(self):
-        """Cancel any pending debounced save and write to disk immediately.
+        """Run a pending debounced save immediately; no-op when none is pending.
 
         Called from ``on_pre_leave`` so the user's last edit (e.g. typing a
         new tick interval) doesn't get dropped if they navigate away inside
@@ -116,14 +127,15 @@ class _SaveDebounceMixin:
         cancelled by the screen change before _do_save could fire, and on
         return the TextInput rebuilt from the old persisted value — the
         "interval doesn't save" bug.
+
+        Every edit on both screens goes through _schedule_save, so "nothing
+        pending" means "nothing to write": saving unconditionally here cost a
+        full save on every list <-> editor hop.
         """
-        if self._save_clock is not None:
-            self._save_clock.cancel()
-            self._save_clock = None
-        try:
-            App.get_running_app().engine.save()
-        except Exception as exc:
-            _log.warning("scripts flush save failed: %s", exc)
+        if self._save_clock is None:
+            return
+        self._save_clock.cancel()
+        self._do_save()
 
 
 # ---------- Scripts list screen ----------
@@ -196,9 +208,7 @@ class ScriptsScreen(BaseScreen, _SaveDebounceMixin):
         currently inside an interpreter call). The dynamic case is too
         short-lived (sub-millisecond) to be useful for the user.
         """
-        if not p.enabled:
-            return False
-        return p.trigger in (Trigger.ON_BATTLE_END, Trigger.ON_TICK)
+        return p.enabled and p.trigger in Trigger.AUTO
 
     def _build(self):
         """Rebuild dynamic content inside ids.program_list, filtered by tab."""
@@ -261,7 +271,7 @@ class ScriptsScreen(BaseScreen, _SaveDebounceMixin):
             btn_color=ACCENT_PURPLE, text_color=TEXT_PRIMARY,
             size_hint_y=None, height=dp(30),
         )
-        name_btn.bind(on_release=lambda *_, i=idx: self._edit_program(i))
+        name_btn.bind(on_release=lambda *_, prog=p: self._edit_program(prog))
         top.add_widget(name_btn)
         gear = MinimalButton(
             text="",
@@ -318,12 +328,12 @@ class ScriptsScreen(BaseScreen, _SaveDebounceMixin):
                     trigger=Trigger.ON_BATTLE_END)
         engine.scripts.add_program(p)
         self._schedule_save()
-        self._edit_program(len(engine.scripts.programs) - 1)
+        self._edit_program(p)
 
-    def _edit_program(self, idx):
+    def _edit_program(self, p: Program):
         app = App.get_running_app()
         editor = app.sm.get_screen("script_editor")
-        editor.program_index = idx
+        editor.program = p
         app.sm.current = "script_editor"
 
     def _open_menu(self, idx: int, p: Program):
@@ -443,7 +453,9 @@ class ScriptsScreen(BaseScreen, _SaveDebounceMixin):
                 self._schedule_save()
                 self._build()
                 return None
-            err_p = mgr.import_program_json(text)
+            # Replace means the same for one program as for a bundle: what
+            # was imported becomes the whole list.
+            err_p = mgr.import_program_json(text, replace=replace)
             if err_p is None:
                 self._schedule_save()
                 self._build()
@@ -464,9 +476,12 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
     ``editor_title`` is a StringProperty bound from kv into the TopBar's
     title_text, so the bar updates live when the user renames the program
     or navigates from one program to another.
+
+    ``program`` is the Program object being edited, not its index: the nav
+    history can bring the editor back after the list was reordered or
+    shortened, and an index would then open (and edit) another program.
     """
 
-    program_index = NumericProperty(-1)
     editor_title = StringProperty("")
     # is_running drives the Run/Stop toggle in the top toolbar (see kv).
     # Recomputed on every refresh / state change so the button label flips
@@ -483,6 +498,12 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
     # round-trip the AST including any sub-expression mutations.
     def __init__(self, **kw):
         super().__init__(**kw)
+        self.program: Program | None = None
+        # Clock time of the last is_running flip — see _toggle_run.
+        self._running_flipped_at = 0.0
+        # Whether this visit already told the user that edits to a program
+        # running in the background apply to its next run.
+        self._warned_edit_during_run = False
         self._undo_stack: list[dict] = []
         self._redo_stack: list[dict] = []
         # Sentinel for the last-snapshotted state — used to dedupe rapid
@@ -499,11 +520,12 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         self._last_snapshot = None
         self.can_undo = False
         self.can_redo = False
+        self._warned_edit_during_run = False
         self._update_top_bar()
         self._build()
         # Baseline snapshot so the user's very first Undo restores to the
         # state they saw when opening the editor.
-        self._take_snapshot(immediate=True)
+        self._take_snapshot()
 
     def on_pre_leave(self, *args):
         # Flush BOTH the save debounce AND the snapshot debounce. The save
@@ -530,7 +552,10 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         if p is None:
             return
         mgr = App.get_running_app().engine.scripts
-        self.editor_title = mgr.rename_program(p, p.name)
+        typed = p.name
+        self.editor_title = mgr.rename_program(p, typed)
+        if p.name != typed:
+            self._schedule_save()
 
     def refresh(self):
         """BaseScreen per-tick entry point."""
@@ -557,20 +582,25 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         if p is None:
             self.is_running = False
             return
-        auto = (p.enabled
-                and p.trigger in (Trigger.ON_BATTLE_END, Trigger.ON_TICK))
-        engine = App.get_running_app().engine
-        async_for_me = (engine.scripts.async_running_name() == p.name)
-        self.is_running = bool(auto or async_for_me)
+        auto = p.enabled and p.trigger in Trigger.AUTO
+        self.is_running = bool(auto or self._runs_in_background(p))
+
+    def on_is_running(self, *_):
+        self._running_flipped_at = Clock.get_time()
+
+    def _runs_in_background(self, p: Program) -> bool:
+        """Whether ``p`` itself is the program in the background force-run."""
+        mgr = App.get_running_app().engine.scripts
+        return mgr.async_running_program() is p
 
     def _program(self) -> Program | None:
-        app = App.get_running_app()
-        if self.program_index < 0:
+        """The program being edited, or None once it has left the list."""
+        p = self.program
+        if p is None:
             return None
-        progs = app.engine.scripts.programs
-        if self.program_index >= len(progs):
+        if not App.get_running_app().engine.scripts.has_program(p):
             return None
-        return progs[self.program_index]
+        return p
 
     def _build(self):
         body = self.ids.get("editor_body")
@@ -620,43 +650,38 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
             body.add_widget(ti_ops)
 
         # Block tree
-        self._render_body(p.body, body, depth=0, parent_list=p.body)
+        self._render_body(p.body, body, depth=0)
         if not p.body:
             body.add_widget(self._sub_label(t("scr_empty_body"), h=28))
         body.add_widget(self._add_button(p.body, depth=0))
 
     # ---------- recursive rendering ----------
 
-    def _render_body(self, body_list: list, container: BoxLayout, depth: int,
-                     parent_list: list, parent_kind: str = "top"):
+    def _render_body(self, body_list: list, container: BoxLayout, depth: int):
         for idx, node in enumerate(body_list):
             container.add_widget(BlockCard(
                 node, depth=depth,
                 on_change=lambda _n: self._on_changed(),
-                on_delete=lambda _l=parent_list, _i=idx: self._delete_block(_l, _i),
-                on_move=lambda delta, _l=parent_list, _i=idx: self._move_block(_l, _i, delta),
+                on_delete=lambda _l=body_list, _i=idx: self._delete_block(_l, _i),
+                on_move=lambda delta, _l=body_list, _i=idx: self._move_block(_l, _i, delta),
             ))
             if isinstance(node, If):
                 container.add_widget(self._sub_label(t("scr_then"),
                                                      indent=depth + 1))
-                self._render_body(node.then_body, container,
-                                   depth + 1, node.then_body, parent_kind="if-then")
+                self._render_body(node.then_body, container, depth + 1)
                 container.add_widget(self._add_button(
                     node.then_body, depth + 1, parent_kind="if-then"))
                 container.add_widget(self._sub_label(t("scr_else"),
                                                      indent=depth + 1))
-                self._render_body(node.else_body, container,
-                                   depth + 1, node.else_body, parent_kind="if-else")
+                self._render_body(node.else_body, container, depth + 1)
                 container.add_widget(self._add_button(
                     node.else_body, depth + 1, parent_kind="if-else"))
             elif isinstance(node, While):
-                self._render_body(node.body, container,
-                                   depth + 1, node.body, parent_kind="while")
+                self._render_body(node.body, container, depth + 1)
                 container.add_widget(self._add_button(
                     node.body, depth + 1, parent_kind="while"))
             elif isinstance(node, ForEach):
-                self._render_body(node.body, container,
-                                   depth + 1, node.body, parent_kind="for")
+                self._render_body(node.body, container, depth + 1)
                 container.add_widget(self._add_button(
                     node.body, depth + 1, parent_kind="for"))
 
@@ -673,16 +698,16 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
             padding=(pad_x, 0),
         )
 
-    # Suffixes shown after "+ block" to make clear which body the button
-    # adds INTO. Without these all add-buttons looked identical, and users
-    # tapping the one at the bottom of a while-loop were actually adding
-    # to the TOP-LEVEL program body (sibling of the while), not inside.
-    _ADD_SUFFIX = {
-        "top":     "",
-        "while":   " (in while)",
-        "for":     " (in for)",
-        "if-then": " (in then)",
-        "if-else": " (in else)",
+    # Keyword shown after "+ block" to make clear which body the button adds
+    # INTO. Without it all add-buttons looked identical, and users tapping the
+    # one at the bottom of a while-loop were actually adding to the TOP-LEVEL
+    # program body (sibling of the while), not inside. The keywords are the
+    # editor's own localized ones, so the tag reads in the player's language.
+    _ADD_SUFFIX_KEYS = {
+        "while":   "scr_kw_while",
+        "for":     "scr_kw_foreach",
+        "if-then": "scr_kw_then",
+        "if-else": "scr_kw_else",
     }
 
     def _add_button(self, target_list: list, depth: int,
@@ -695,7 +720,10 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         """
         wrap = BoxLayout(size_hint_y=None, height=dp(34),
                           padding=[dp(8 + depth * 16), 0, 0, 0])
-        label = t("scr_add_block") + self._ADD_SUFFIX.get(parent_kind, "")
+        label = t("scr_add_block")
+        suffix_key = self._ADD_SUFFIX_KEYS.get(parent_kind)
+        if suffix_key:
+            label = f"{label} ({t(suffix_key)})"
         # Top-level buttons look slightly different (no parent annotation)
         # so the eye-tracking distinguishes "add to program" from "add to
         # child body". Background colour stays gold for both because both
@@ -778,15 +806,38 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         # picker commits, trigger changes, etc.). Debounced snapshot so a
         # 5-keystroke value entry creates one undo entry, not five.
         self._schedule_snapshot()
+        self._warn_if_running_in_background()
+
+    def _warn_if_running_in_background(self):
+        """Tell the user, once per visit, that a background run of this
+        program keeps executing the version it started with (the worker runs
+        a copy — see ScriptManager.run_on_demand_async)."""
+        if self._warned_edit_during_run:
+            return
+        p = self._program()
+        if p is None or not self._runs_in_background(p):
+            return
+        self._warned_edit_during_run = True
+        app = App.get_running_app()
+        if hasattr(app, "show_toast"):
+            app.show_toast(t("scr_edit_next_run"))
 
     # ---------- undo / redo ----------
 
-    def _take_snapshot(self, *, immediate: bool = False) -> None:
+    @staticmethod
+    def _snapshot_of(p: Program) -> dict:
+        """``p`` as an undo-history entry: its dict minus runtime fields."""
+        snap = p.to_dict()
+        for name in HISTORY_EXCLUDED_FIELDS:
+            snap.pop(name, None)
+        return snap
+
+    def _take_snapshot(self) -> None:
         """Push current Program state onto the undo stack.
 
-        ``immediate=True`` skips the debounce — used on screen-enter to
-        capture the baseline and on undo/redo to align stacks. Otherwise
-        called via ``_schedule_snapshot`` so successive fast edits coalesce.
+        Called directly for the screen-enter baseline and from
+        _flush_pending_snapshot; edits reach it through ``_schedule_snapshot``
+        so successive fast edits coalesce.
 
         Dedup'd: if the current state matches the last snapshot we skip
         — no point growing the stack with identical entries.
@@ -794,7 +845,7 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         p = self._program()
         if p is None:
             return
-        snap = p.to_dict()
+        snap = self._snapshot_of(p)
         if snap == self._last_snapshot:
             return
         self._undo_stack.append(snap)
@@ -813,37 +864,42 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         if self._snapshot_clock is not None:
             self._snapshot_clock.cancel()
         self._snapshot_clock = Clock.schedule_once(
-            lambda *_: self._take_snapshot(), SNAPSHOT_DEBOUNCE_S)
+            self._on_snapshot_timer, SNAPSHOT_DEBOUNCE_S)
+
+    def _on_snapshot_timer(self, *_):
+        # Clear the handle first: a stale non-None handle made every later
+        # _flush_pending_snapshot take a snapshot nothing had scheduled.
+        self._snapshot_clock = None
+        self._take_snapshot()
 
     def _flush_pending_snapshot(self):
         """Force any debounced snapshot to fire NOW.
 
-        Called before undo so an in-flight edit that hasn't snapshotted yet
-        gets captured first — otherwise undo would jump over it and lose
-        the user's most recent change.
+        Called before undo AND redo so an in-flight edit that hasn't
+        snapshotted yet gets captured first — otherwise undo would jump over
+        it, and redo would overwrite it with no trace in either stack (the
+        snapshot that fires later finds the restored state already recorded).
+        Capturing it also clears the redo branch it diverged from.
         """
         if self._snapshot_clock is not None:
             self._snapshot_clock.cancel()
             self._snapshot_clock = None
-            self._take_snapshot(immediate=True)
+            self._take_snapshot()
 
     def _restore_snapshot(self, snap: dict) -> None:
-        """Replace the current Program with one rebuilt from ``snap``.
+        """Rewrite the edited Program from ``snap``, in place.
 
-        Preserves ``enabled`` because it's a runtime flag, not part of the
-        edit history — undoing an edit shouldn't accidentally re-enable a
-        program the user has explicitly stopped (or vice versa). The
-        program is replaced in-place at the same index so other screens
-        still find it.
+        In place, not by swapping in a new object: the Program's identity is
+        what the editor, the run bookkeeping and a background run hold on to.
+        HISTORY_EXCLUDED_FIELDS (``enabled``) keep their current runtime value.
         """
-        mgr = App.get_running_app().engine.scripts
-        if not (0 <= self.program_index < len(mgr.programs)):
+        p = self._program()
+        if p is None:
             return
-        cur = mgr.programs[self.program_index]
-        runtime_enabled = cur.enabled
-        new_prog = Program.from_dict(snap)
-        new_prog.enabled = runtime_enabled
-        mgr.programs[self.program_index] = new_prog
+        restored = Program.from_dict(snap)
+        for f in dataclasses.fields(Program):
+            if f.init and f.name not in HISTORY_EXCLUDED_FIELDS:
+                setattr(p, f.name, getattr(restored, f.name))
         self._last_snapshot = snap
         self._schedule_save()
         self._refresh_running_state()
@@ -871,6 +927,7 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
 
     def _redo(self):
         """Top toolbar Redo. Only possible if we just undid something."""
+        self._flush_pending_snapshot()
         if not self._redo_stack:
             app = App.get_running_app()
             if hasattr(app, "show_toast"):
@@ -886,6 +943,24 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
             app.show_toast(t("scr_redo_done"))
 
     # ---------- toolbar callbacks (referenced from kv) ----------
+
+    def _toggle_run(self):
+        """The Run/Stop button. Picks the branch the user saw, not the one
+        ``is_running`` holds at dispatch time.
+
+        For on_demand, ``is_running`` drops from a Clock callback when the
+        background run finishes, and Kivy ticks the Clock before it
+        dispatches input — a tap aimed at the "Stop" still on screen would
+        take the Run branch and start a fresh run. Taps landing within
+        RUN_TOGGLE_TAP_GUARD of a flip are ignored, as the arena's
+        FIGHT/STOP toggle does with BATTLE_END_TAP_GUARD.
+        """
+        if Clock.get_time() - self._running_flipped_at < RUN_TOGGLE_TAP_GUARD:
+            return
+        if self.is_running:
+            self._stop_now()
+        else:
+            self._run_now()
 
     def _run_now(self):
         """Editor-top "Run" button.
@@ -912,7 +987,7 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         engine = App.get_running_app().engine
         app = App.get_running_app()
 
-        if p.trigger in (Trigger.ON_BATTLE_END, Trigger.ON_TICK):
+        if p.trigger in Trigger.AUTO:
             if p.enabled:
                 # Defensive: button SHOULD have shown Stop. Re-sync state in
                 # case is_running got out of date for some reason and bail.
@@ -957,8 +1032,10 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
             return
         # Visible feedback that the worker actually started — the user
         # complained "Run does nothing", so make it impossible to miss.
+        self._warned_edit_during_run = False
         if hasattr(app, "show_toast"):
-            app.show_toast(f"{p.name}: started @ {p.ops_per_sec} ops/s")
+            app.show_toast(
+                f"{p.name}: {t('scr_run_started', n=p.ops_per_sec)}")
         # Flip Run -> Stop immediately so the user can cancel the run
         # they just kicked off without waiting for the next tick.
         self._refresh_running_state()
@@ -984,7 +1061,7 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         if p is None:
             return
         engine = App.get_running_app().engine
-        if engine.scripts.async_running_name() == p.name:
+        if self._runs_in_background(p):
             engine.scripts.cancel_async()
             self._refresh_running_state()
             return

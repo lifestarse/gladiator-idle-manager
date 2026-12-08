@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """ScriptManager _ManagerAsyncMixin — background force-run (UI Run button)."""
 from __future__ import annotations
 import logging
@@ -18,9 +18,18 @@ class _ManagerAsyncMixin:
         """True iff a force-run via run_on_demand_async is in flight."""
         return self._async_thread is not None and self._async_thread.is_alive()
 
+    def async_running_program(self) -> Program | None:
+        """The Program object running in the background, or None.
+
+        Compare with ``is``: the run belongs to an object, and the editor
+        renames that object while it runs.
+        """
+        return self._async_program if self.is_running_async() else None
+
     def async_running_name(self) -> str | None:
-        """Name of the program currently running in the background, or None."""
-        return self._async_running_name if self.is_running_async() else None
+        """Current name of the program running in the background, or None."""
+        p = self.async_running_program()
+        return p.name if p is not None else None
 
     def cancel_async(self) -> bool:
         """Signal the running interpreter to stop at its next _tick.
@@ -80,11 +89,11 @@ class _ManagerAsyncMixin:
         """
         if self.is_running_async():
             _log.info("[ScriptManager] async kickoff refused: already running %r",
-                      self._async_running_name)
+                      self.async_running_name())
             return "another script is already running"
         # Prefer the explicit Program instance (index-safe under duplicate
         # names); fall back to first-match-by-name for older callers.
-        if program is not None and program in self.programs:
+        if program is not None and self.has_program(program):
             target = program
         else:
             target = next((p for p in self.programs if p.name == name), None)
@@ -95,6 +104,12 @@ class _ManagerAsyncMixin:
         self._cancel_flag.clear()
         cancel_flag = self._cancel_flag
         key = self._program_key(target)
+        # The worker interprets a private copy. The editor stays live during a
+        # background run and mutates ``target.body`` lists on the main thread
+        # (delete / move / append, Undo swapping the whole body); iterating
+        # those from the worker skipped or repeated statements. Edits made
+        # mid-run apply to the next run.
+        snapshot = Program.from_dict(target.to_dict())
         ops_per_sec = target.ops_per_sec
         sleep_per_op = (1.0 / ops_per_sec) if ops_per_sec > 0 else 0.0
         _log.info(
@@ -111,7 +126,7 @@ class _ManagerAsyncMixin:
             # max_steps=0 / max_loop_iters=0 → unlimited; the cancel flag
             # and the user's Stop button are the actual safety net now.
             interp = Interpreter(
-                engine, target, self.g_vars,
+                engine, snapshot, self.g_vars,
                 max_steps=0, max_loop_iters=0,
             )
             orig_tick = interp._tick
@@ -163,13 +178,16 @@ class _ManagerAsyncMixin:
             )
 
             def _finish(_dt):
-                self.last_runs[key] = stats
-                if err:
-                    self.last_errors[key] = err
-                else:
-                    self.last_errors.pop(key, None)
+                # A program deleted mid-run has had its bookkeeping dropped;
+                # don't resurrect an entry nothing will ever read.
+                if self.has_program(target):
+                    self.last_runs[key] = stats
+                    if err:
+                        self.last_errors[key] = err
+                    else:
+                        self.last_errors.pop(key, None)
                 self._async_thread = None
-                self._async_running_name = None
+                self._async_program = None
                 if on_done is not None:
                     try:
                         on_done(err, stats)
@@ -178,7 +196,7 @@ class _ManagerAsyncMixin:
 
             Clock.schedule_once(_finish, 0)
 
-        self._async_running_name = name
+        self._async_program = target
         self._async_thread = threading.Thread(target=_worker, daemon=True)
         self._async_thread.start()
         return None

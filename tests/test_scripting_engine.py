@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Engine integration tests: scripts manager wired into GameEngine.
 
 These touch the real engine (via the `engine` fixture which uses tmp_save_path),
@@ -121,4 +121,5 @@ def test_one_bad_program_does_not_break_others(engine):
     engine._emit_battle_end(_R())
 
     assert f.is_active is False
-    assert any("bad" in k for k in engine.scripts.last_errors)
+    bad = next(p for p in engine.scripts.programs if p.name == "bad")
+    assert engine.scripts.last_error_for(bad)

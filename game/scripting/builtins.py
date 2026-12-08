@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """Registries of read-only fields and side-effect actions exposed to scripts.
 
 All callables receive the live engine for side effects. They MUST be:
@@ -143,9 +143,29 @@ BUILTIN_ENGINE_FIELDS: dict[str, Callable[[Any], Any]] = {
 
 # ---------- value-returning calls ----------
 
+# (min, max) argument count per value-returning call; None = unbounded. One
+# table for the runtime check below and for the editor's argument list, which
+# trims / pads the arguments when the player switches function.
+BUILTIN_CALL_ARITY: dict[str, tuple[int, int | None]] = {
+    "len": (1, 1),
+    "min": (1, None),
+    "max": (1, None),
+    "abs": (1, 1),
+}
+
+
+def _check_arity(name: str, args: list) -> None:
+    lo, hi = BUILTIN_CALL_ARITY[name]
+    if hi == lo and len(args) != lo:
+        raise ValueError(f"{name}() takes exactly {lo} arg")
+    if len(args) < lo:
+        raise ValueError(f"{name}() takes at least {lo} arg")
+    if hi is not None and len(args) > hi:
+        raise ValueError(f"{name}() takes at most {hi} args")
+
+
 def _len(args):
-    if len(args) != 1:
-        raise ValueError("len() takes exactly 1 arg")
+    _check_arity("len", args)
     a = args[0]
     if a is None:
         return 0
@@ -153,20 +173,17 @@ def _len(args):
 
 
 def _min(args):
-    if len(args) < 1:
-        raise ValueError("min() takes at least 1 arg")
+    _check_arity("min", args)
     return min(args)
 
 
 def _max(args):
-    if len(args) < 1:
-        raise ValueError("max() takes at least 1 arg")
+    _check_arity("max", args)
     return max(args)
 
 
 def _abs(args):
-    if len(args) != 1:
-        raise ValueError("abs() takes exactly 1 arg")
+    _check_arity("abs", args)
     return abs(args[0])
 
 
@@ -360,9 +377,10 @@ def _start_expedition(engine, tier):
 
 
 def _stop_expedition(engine):
-    """No-op: engine has no public cancel_expedition API. Kept callable so
-    scripts referencing the action don't crash; ACTION_META marks it as
-    unavailable so the UI flags it for the user.
+    """End the ongoing expedition through the engine's stop_expedition.
+
+    Looked up by name (stop_expedition, else cancel_expedition) so an engine
+    without either degrades to a no-op instead of a crash.
     """
     fn = getattr(engine, "stop_expedition", None) or getattr(engine, "cancel_expedition", None)
     if callable(fn):

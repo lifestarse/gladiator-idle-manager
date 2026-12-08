@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """ScriptManager _ManagerPersistMixin — save dicts, import/export, example seeding."""
 from __future__ import annotations
 
@@ -106,17 +106,41 @@ class _ManagerPersistMixin:
         }
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
-    def import_program_json(self, text: str) -> str | None:
-        """Append one program from JSON text. Returns error message or None.
+    @staticmethod
+    def _parse_import_json(text: str) -> tuple[object, str | None]:
+        """`json.loads` for pasted text: (data, None) or (None, error message).
 
-        Accepts either the wrapped form (`{"kind": "...", "program": {...}}`)
-        or a raw program dict, so quick paste-friendly export still works.
+        RecursionError is caught alongside the decode errors: the C decoder
+        raises it on deeply nested input (`[[[[...` a few thousand deep), and
+        the import dialog has no other handler between it and the Kivy main
+        loop — a pasted blob would close the game.
         """
         import json
         try:
-            data = json.loads(text)
-        except (ValueError, TypeError) as e:
-            return f"invalid JSON: {e}"
+            return json.loads(text), None
+        except (ValueError, TypeError, RecursionError) as e:
+            return None, f"invalid JSON: {e}"
+
+    def _replace_programs(self, new_progs: list[Program]) -> None:
+        """Swap the whole program list, forgetting the old programs' runs."""
+        for old in self.programs:
+            self._forget_program(old)
+        self.programs = []
+        for p in new_progs:
+            self.add_program(p)
+
+    def import_program_json(self, text: str, replace: bool = False) -> str | None:
+        """Import one program from JSON text. Returns error message or None.
+
+        Accepts either the wrapped form (`{"kind": "...", "program": {...}}`)
+        or a raw program dict, so quick paste-friendly export still works.
+        `replace=False` appends it (renamed "(2)" if the name is taken);
+        `replace=True` makes it the only program, the same thing Replace does
+        with a bundle. Globals are left alone: a single program carries none.
+        """
+        data, err = self._parse_import_json(text)
+        if err:
+            return err
         raw = None
         if isinstance(data, dict):
             if data.get("kind") == self.EXPORT_KIND_PROGRAM:
@@ -129,19 +153,21 @@ class _ManagerPersistMixin:
             p = Program.from_dict(raw)
         except Exception as e:
             return f"could not build program: {e}"
-        self.programs.append(p)
+        if replace:
+            self._replace_programs([p])
+        else:
+            self.add_program(p)
         return None
 
     def import_all_json(self, text: str, replace: bool = True) -> str | None:
         """Import a bundle. `replace=True` overwrites the program list and
         g_vars; `False` appends programs and merges g_vars (existing keys
-        win). Returns error message or None on success.
+        win). Returns error message or None on success. Imported programs get
+        unique names, within the bundle and against the programs kept.
         """
-        import json
-        try:
-            data = json.loads(text)
-        except (ValueError, TypeError) as e:
-            return f"invalid JSON: {e}"
+        data, err = self._parse_import_json(text)
+        if err:
+            return err
         if not isinstance(data, dict) or data.get("kind") != self.EXPORT_KIND_BUNDLE:
             return "not a script bundle"
         progs_raw = data.get("programs", [])
@@ -157,15 +183,13 @@ class _ManagerPersistMixin:
         if not isinstance(new_globals, dict):
             return "bundle g_vars must be an object"
         if replace:
-            self.programs = new_progs
+            self._replace_programs(new_progs)
             self.g_vars = dict(new_globals)
         else:
-            self.programs.extend(new_progs)
+            for p in new_progs:
+                self.add_program(p)
             for k, v in new_globals.items():
                 self.g_vars.setdefault(k, v)
-        # invalidate per-program caches that referenced old keys
-        self._tick_accum.clear()
-        self.last_errors.clear()
         return None
 
     def seed_examples_if_needed(self) -> bool:
@@ -177,7 +201,7 @@ class _ManagerPersistMixin:
         """
         if self.g_vars.get(_SEEDED_FLAG):
             return False
-        self.programs.append(_example_bench_tired())
-        self.programs.append(_example_activate_ready())
+        self.add_program(_example_bench_tired())
+        self.add_program(_example_activate_ready())
         self.g_vars[_SEEDED_FLAG] = True
         return True

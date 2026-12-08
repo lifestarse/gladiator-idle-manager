@@ -1,4 +1,4 @@
-# Build: 17
+# Build: 18
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -18,6 +18,10 @@ BATTLE_END_TAP_GUARD = 0.4     # seconds after a battle resolves during which
                                # the FIGHT/STOP toggle ignores start taps —
                                # a tap aimed at STOP must not launch the next
                                # fight when the battle ends on that same tick
+RUN_TOGGLE_TAP_GUARD = 0.4     # seconds after the script editor's Run/Stop
+                               # toggle flips state during which it ignores
+                               # taps — a tap aimed at Stop must not start a
+                               # new run when the old one ended that same tick
 LOW_HP_THRESHOLD = 0.35        # HP fraction below which bars turn red
 POPUP_DISMISS_DELAY = 3.0      # seconds before auto-dismissing popups
 

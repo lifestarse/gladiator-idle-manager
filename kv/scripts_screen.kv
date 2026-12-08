@@ -202,7 +202,7 @@
                 font_size: 12
                 size_hint_x: None
                 width: dp(96)
-                on_press: root._stop_now() if root.is_running else root._run_now()
+                on_press: root._toggle_run()
             MinimalButton:
                 text: app.scr_log_btn or "Log"
                 icon_source: "icons/ic_log.png"
