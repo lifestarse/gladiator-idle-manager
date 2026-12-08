@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """GameEngine _CoreEventsMixin — battle-end subscriptions, event log, leaderboards."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -91,6 +91,10 @@ class _CoreEventsMixin:
         self._battle_end_subscribers.append(callback)
 
     def _emit_battle_end(self, result):
+        # New battle cycle: every fighter may take one scripted rest again
+        # (rest_fighter). Cleared before the subscribers run so an
+        # on_battle_end script's rest counts toward the cycle just opened.
+        self._rested_since_battle.clear()
         participants = list(result.player_fighters)
         participant_ids = {id(f) for f in participants}
         skipped = [f for f in self.fighters if id(f) not in participant_ids]

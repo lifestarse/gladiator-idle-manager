@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """GameEngine _CoreLifecycleMixin — roguelike reset, idle tick, dirty flags."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -120,6 +120,11 @@ class _CoreLifecycleMixin:
                 _log.exception("[ENGINE] scripts.on_tick failed: %s", e)
             return exp_results
 
-    _save_async_pending = None        # (data_dict, on_done) | None
+    _save_async_pending = None        # (data_dict, on_done, generation) | None
+
+    # Save snapshot ordering (see _snapshot_for_write / _write_save_to_disk):
+    # last generation handed out, and the newest one that reached disk.
+    _save_generation = 0
+    _save_written_generation = 0
 
     _save_async_worker = None         # threading.Thread | None

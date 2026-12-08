@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """models._helpers — Result namedtuple, fmt_num, rarity maps, boss name gen."""
 from ._imports import *  # noqa: F401,F403
 from ._scaling import DifficultyScaler
@@ -187,6 +187,27 @@ def calc_item_stats(item):
     a = item.get("agi", 0)
     v = item.get("vit", 0)
     return s, a, v
+
+
+def item_power_score(item):
+    """Composite 'power' of an equipment item, for best/worst comparisons.
+
+    Returned as a tuple so Python compares lexicographically:
+
+      1. enchantment flag — ANY enchanted item outranks ANY unenchanted
+         one (user request: enchantment beats +25).
+      2. power score — base stats × upgrade multiplier
+         (UPGRADE_BONUS_PER_LEVEL % per level), so two identical Abyssal
+         Tridents rank +5 > +4 > +2.
+
+    Single definition shared by the forge's best/worst sort and the
+    equip_best script action, so "best" means the same thing in both.
+    """
+    s, a, v = calc_item_stats(item)
+    lvl = item.get("upgrade_level", 0)
+    power = (s + a + v) * (1 + lvl * UPGRADE_BONUS_PER_LEVEL / 100)
+    has_ench = 1 if item.get("enchantment") else 0
+    return (has_ench, power)
 
 
 def get_dynamic_shop_items(arena_tier, surgeon_uses):

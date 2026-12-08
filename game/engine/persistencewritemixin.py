@@ -1,4 +1,4 @@
-# Build: 11
+# Build: 13
 """GameEngine _PersistenceWriteMixin — save-to-disk + async save worker."""
 import shutil
 import threading
@@ -8,7 +8,7 @@ from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT
 
 
 class _PersistenceWriteMixin:
-    def _write_save_to_disk(self, data):
+    def _write_save_to_disk(self, data, generation=None):
         """Serialize `data` and atomically replace the save file. I/O only;
         may be called from a background thread via save_async().
 
@@ -31,10 +31,20 @@ class _PersistenceWriteMixin:
             interleaved writers used to truncate/write that file from
             offset 0 each, publish a mixed JSON as the primary and then
             copy the broken primary over the good ".bak".
+          * Never older over newer: `generation` (from _snapshot_for_write)
+            orders snapshots by build time. The save worker can pick up a
+            snapshot, then wait on _save_write_lock while the main thread
+            writes a newer one; that stale write is skipped. None (direct
+            callers with a hand-built dict) always writes.
         """
         save_path = self.SAVE_PATH
         tmp_path = save_path + ".tmp"
         with self._save_write_lock:
+            if (generation is not None
+                    and generation < self._save_written_generation):
+                _log.debug("[ENGINE] skip stale save snapshot #%d (disk has #%d)",
+                           generation, self._save_written_generation)
+                return
             # encoding='utf-8' for symmetry with the read side (see
             # persistencerecovery.try_read_save for why that side needs it).
             with open(tmp_path, "w", encoding="utf-8") as f:
@@ -48,6 +58,20 @@ class _PersistenceWriteMixin:
                 except OSError as exc:
                     _log.debug("[ENGINE] backup rotation failed (non-fatal): %s", exc)
             os.replace(tmp_path, save_path)
+            if generation is not None:
+                self._save_written_generation = generation
+
+    def _snapshot_for_write(self):
+        """Build a save snapshot and stamp it with its write generation.
+
+        Both happen under state_lock, so generation order is the order the
+        snapshots were taken in, whichever thread took them (RLock: the
+        script worker calls save() while already holding it).
+        """
+        with self.state_lock:
+            data = self._build_save_data()
+            self._save_generation += 1
+            return data, self._save_generation
 
     def _notify_save_issue(self, key):
         """Queue a user-visible toast for a save problem (App._idle_tick
@@ -79,9 +103,18 @@ class _PersistenceWriteMixin:
         # subsequent in-place upgrades then mutate a stale detached dict
         # while save() writes the new dict from inventory, losing the
         # latest change. Migration only happens on load().
-        data = self._build_save_data()
+        data, generation = self._snapshot_for_write()
+        if threading.current_thread() is not threading.main_thread():
+            # Off the main thread (the async script worker firing buy/equip
+            # actions, which call save() under state_lock): hand the snapshot
+            # to the coalescing save worker instead of fsync'ing here. A sync
+            # write from this thread would hold state_lock — and so stall
+            # the main thread's idle_tick — for the whole disk round-trip,
+            # once per action in a farm loop.
+            self._queue_async_write(data, generation=generation)
+            return data
         try:
-            self._write_save_to_disk(data)
+            self._write_save_to_disk(data, generation)
         except (OSError, TypeError, ValueError) as e:
             # Surface instead of crashing the caller — on_pause() runs
             # this, and an exception there kills the app mid-backgrounding.
@@ -113,15 +146,26 @@ class _PersistenceWriteMixin:
         if getattr(self, '_load_failed', False):
             self._notify_save_issue("save_blocked_toast")
             return
-        data = self._build_save_data()
+        data, generation = self._snapshot_for_write()
+        self._queue_async_write(data, on_done, generation)
 
+    def _queue_async_write(self, data, on_done=None, generation=None):
+        """Put `data` in the save worker's pending slot (see save_async).
+
+        Coalescing keeps the newer of the pending and incoming snapshots by
+        `generation`: a snapshot taken earlier on another thread can reach
+        this slot after a newer one, and must not replace it.
+        """
         # Created in GameEngine.__init__ (not lazily): a lazy init racing
         # between threads could hand out two locks and start two workers.
         with self._save_async_lock:
             # Chain callbacks if a save is already pending so every caller
             # hears back when their coalesced write lands.
             if self._save_async_pending is not None:
-                prev_data, prev_cb = self._save_async_pending
+                prev_data, prev_cb, prev_gen = self._save_async_pending
+                if (prev_gen is not None and generation is not None
+                        and prev_gen > generation):
+                    data, generation = prev_data, prev_gen
                 if prev_cb is not None and on_done is not None:
                     chained_prev = prev_cb
                     chained_new = on_done
@@ -133,7 +177,7 @@ class _PersistenceWriteMixin:
                     on_done = _both
                 elif prev_cb is not None and on_done is None:
                     on_done = prev_cb
-            self._save_async_pending = (data, on_done)
+            self._save_async_pending = (data, on_done, generation)
 
             worker = self._save_async_worker
             if worker is None or not worker.is_alive():
@@ -154,10 +198,10 @@ class _PersistenceWriteMixin:
                     self._save_async_worker = None
                     return
 
-            data, cb = pending
+            data, cb, generation = pending
             ok = False
             try:
-                self._write_save_to_disk(data)
+                self._write_save_to_disk(data, generation)
                 ok = True
             except Exception as e:
                 _log.warning("[ENGINE] save_async failed: %s", e)

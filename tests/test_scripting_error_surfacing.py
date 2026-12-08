@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Guard: a failing engine call inside a script action must reach the player.
 
 `Interpreter._exec_Action` wraps every action and re-raises as ScriptError
@@ -58,7 +58,7 @@ class _ExplodingEngine:
         self.diamonds = 0
         self.battle_active = False
         self.inventory = [{"id": "inv1", "slot": "weapon", "cost": 10,
-                           "upgrade_level": 0}]
+                           "upgrade_level": 0, "str": 5}]
         self.event_log = []
 
     def _explode(self, *_a, **_kw):
@@ -66,7 +66,7 @@ class _ExplodingEngine:
 
     unequip_from_fighter = _explode
     start_auto_battle = _explode
-    _spawn_enemy = _explode
+    refresh_arena_preview = _explode
     send_on_expedition = _explode
     stop_expedition = _explode
     buy_forge_item = _explode

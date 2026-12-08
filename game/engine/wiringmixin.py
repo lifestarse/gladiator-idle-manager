@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """GameEngine _WiringMixin — JSON→module wiring + item migration."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -106,7 +106,7 @@ class _WiringMixin:
         """Migrate all inventory + fighter equipment to current JSON format."""
         self.inventory = [self._migrate_item(i) for i in self.inventory]
         for f in self.fighters:
-            for slot in ("weapon", "armor", "accessory", "relic"):
+            for slot in EQUIPMENT_SLOTS:
                 eq = f.equipment.get(slot)
                 if eq:
                     f.equipment[slot] = self._migrate_item(eq)

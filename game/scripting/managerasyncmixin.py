@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """ScriptManager _ManagerAsyncMixin — background force-run (UI Run button)."""
 from __future__ import annotations
 import logging
@@ -6,11 +6,37 @@ import threading
 import time
 from typing import Callable
 
+from . import ast_nodes as ast
 from .ast_nodes import Program
 from .interpreter import Interpreter, ScriptError
 from .managerrunmixin import RunStats
 
 _log = logging.getLogger(__name__)
+
+# Empty-loop guard: this many interpreter steps with zero actions fired, in
+# a program none of whose loops contains an action, is almost always the
+# action dropped NEXT TO the while-block instead of inside it.
+EMPTY_LOOP_GUARD_STEPS = 5000
+# With ops_per_sec=0 (no throttle sleep) the worker still yields the GIL
+# every this many steps so the main thread can render.
+UNTHROTTLED_YIELD_EVERY_STEPS = 100
+
+
+def _has_action_inside_loop(stmts, in_loop: bool = False) -> bool:
+    """True iff some While/ForEach in `stmts` has an Action in its body
+    (at any depth, including under If)."""
+    for s in stmts:
+        if isinstance(s, ast.Action):
+            if in_loop:
+                return True
+        elif isinstance(s, (ast.While, ast.ForEach)):
+            if _has_action_inside_loop(s.body, True):
+                return True
+        elif isinstance(s, ast.If):
+            if (_has_action_inside_loop(s.then_body, in_loop)
+                    or _has_action_inside_loop(s.else_body, in_loop)):
+                return True
+    return False
 
 
 class _ManagerAsyncMixin:
@@ -27,7 +53,7 @@ class _ManagerAsyncMixin:
 
         Returns True if a cancel was scheduled, False if nothing was running.
         Real termination happens when the interpreter checks the flag in
-        its hooked _tick — may take a fraction of a second on slow ops.
+        its tick hook — may take a fraction of a second on slow ops.
         """
         if not self.is_running_async():
             return False
@@ -80,7 +106,7 @@ class _ManagerAsyncMixin:
 
         Cancellation:
             ``cancel_async()`` sets a threading.Event the worker checks
-            inside its hooked _tick. The interpreter raises ScriptError
+            inside its tick hook. The interpreter raises ScriptError
             ("cancelled") and the run finishes normally with that error
             recorded — RunStats still captures actions_fired so the user
             knows how much real work was done.
@@ -104,9 +130,15 @@ class _ManagerAsyncMixin:
             _log.info("[ScriptManager] async kickoff refused: program %r not found", name)
             return f"program {name!r} not found"
 
-        self._cancel_flag.clear()
-        cancel_flag = self._cancel_flag
+        # A fresh Event per run: a late cancel aimed at the previous run
+        # can't leak into this one.
+        cancel_flag = threading.Event()
+        self._cancel_flag = cancel_flag
         key = self._program_key(target)
+        # A program whose loops already contain an action is doing what the
+        # guard checks for — a long action-less stretch there is a legit
+        # wait (e.g. `while true: if gold >= N: buy`), not the mistake.
+        guard_empty_loops = not _has_action_inside_loop(target.body)
         ops_per_sec = target.ops_per_sec
         sleep_per_op = (1.0 / ops_per_sec) if ops_per_sec > 0 else 0.0
         _log.info(
@@ -120,39 +152,38 @@ class _ManagerAsyncMixin:
             from kivy.clock import Clock
 
             t0 = time.monotonic()
-            # max_steps=0 / max_loop_iters=0 → unlimited; the cancel flag
-            # and the user's Stop button are the actual safety net now.
-            interp = Interpreter(
-                engine, target, self.g_vars,
-                max_steps=0, max_loop_iters=0,
-            )
-            orig_tick = interp._tick
+            me = threading.current_thread()
 
-            def _hooked_tick():
+            def _on_tick(it):
                 if cancel_flag.is_set():
                     raise ScriptError("cancelled")
-                orig_tick()
-                # Empty-loop guard: 5000 interpreter ticks with zero
-                # actions fired is almost always the user putting the
-                # action OUTSIDE the while-body instead of inside.
-                # Without this the loop spins forever, never yielding
-                # any visible progress, and the user thinks "Run does
-                # nothing".
-                if interp.steps > 5000 and interp.actions_fired == 0:
+                # Empty-loop guard: without it a loop whose action sits
+                # outside its body spins forever, never yielding any
+                # visible progress, and the user thinks "Run does nothing".
+                if (guard_empty_loops
+                        and it.steps > EMPTY_LOOP_GUARD_STEPS
+                        and it.actions_fired == 0):
                     raise ScriptError(
-                        "5000 ops with no action fired — did you put the "
-                        "action INSIDE the loop body? (drag it under the "
-                        "while/if block, not next to it)"
+                        f"{EMPTY_LOOP_GUARD_STEPS} ops with no action fired — "
+                        "did you put the action INSIDE the loop body? (drag "
+                        "it under the while/if block, not next to it)"
                     )
                 if sleep_per_op > 0:
                     time.sleep(sleep_per_op)
-                elif interp.steps % 100 == 0:
+                elif it.steps % UNTHROTTLED_YIELD_EVERY_STEPS == 0:
                     # Periodic micro-yield so the UI gets CPU even when
                     # ops_per_sec=0. time.sleep(0) is a GIL release hint
                     # in CPython — main thread can grab the GIL and
                     # render a frame, then we resume.
                     time.sleep(0)
-            interp._tick = _hooked_tick
+
+            # max_steps=0 / max_loop_iters=0 → unlimited; the cancel flag
+            # and the user's Stop button are the actual safety net now.
+            interp = Interpreter(
+                engine, target, self.g_vars,
+                max_steps=0, max_loop_iters=0,
+                tick_hook=_on_tick,
+            )
 
             err: str | None = None
             try:
@@ -180,8 +211,13 @@ class _ManagerAsyncMixin:
                     self.last_errors[key] = err
                 else:
                     self.last_errors.pop(key, None)
-                self._async_thread = None
-                self._async_running_name = None
+                # Only clear the slot if it is still ours: between this
+                # worker dying and _finish running (one frame) a new run
+                # may already have claimed it — wiping that would make the
+                # new run invisible to is_running_async / Stop.
+                if self._async_thread is me:
+                    self._async_thread = None
+                    self._async_running_name = None
                 if on_done is not None:
                     try:
                         on_done(err, stats)

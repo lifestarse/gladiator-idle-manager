@@ -1,4 +1,4 @@
-# Build: 21
+# Build: 22
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -6,6 +6,7 @@ this module keeps __init__ so the full engine state inventory stays in one
 place.
 """
 import threading
+import weakref
 
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -157,6 +158,10 @@ class GameEngine(
 
         # Battle-end subscribers: callables(result, participants, skipped)
         self._battle_end_subscribers: list = []
+
+        # Fighters that took their scripted rest since the last battle ended
+        # (see rest_fighter). Weak: a fired / dead fighter must not linger.
+        self._rested_since_battle = weakref.WeakSet()
 
         # Battle manager
         self.battle_mgr = BattleManager(self)

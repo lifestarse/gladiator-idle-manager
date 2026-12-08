@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """BattleManager core — orchestrates turns and mixin phases."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -81,9 +81,12 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
             return [BattleEvent("message", message=t("battle_no_fighters"))]
 
         boss = self.engine.current_enemy
-        if boss is None:
+        if not self.engine.has_staged_boss():
             # UI normally guarantees spawn_boss_enemy() was called first, but
-            # be defensive: spawn one now rather than AttributeError downstream.
+            # the preview can hold something else: nothing yet, a common wave
+            # re-rolled by a script, or the boss a scripted battle already
+            # killed. Fighting any of those as the boss would be an instant /
+            # cheap "boss victory" (arena_tier + 1), so stage a live one.
             self.engine.spawn_boss_enemy()
             boss = self.engine.current_enemy
             if boss is None:

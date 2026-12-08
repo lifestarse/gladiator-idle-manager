@@ -1,56 +1,41 @@
-# Build: 1
+# Build: 4
 """ScriptManager _ManagerPersistMixin — save dicts, import/export, example seeding."""
 from __future__ import annotations
+import json
+import logging
 
-from .ast_nodes import (
-    Program, Trigger,
-    ForEach, Action, BinOp, Const, FighterField, LocalVar,
-)
+from .ast_nodes import Program
+from .templates import template_by_id
+
+_log = logging.getLogger(__name__)
 
 # Internal flag-key in g_vars marking "default example programs already inserted".
 # Persisted via save/load like any other global, so we don't re-seed on each launch.
 _SEEDED_FLAG = "_examples_seeded"
 
+# Templates seeded into a brand-new save (see templates.py: "bench tired" +
+# "activate ready" auto-rotate fighters in and out of the active roster).
+SEEDED_TEMPLATE_IDS = ("t1", "t2")
 
-def _example_bench_tired() -> Program:
-    """Built-in example: at the end of every arena battle, bench every
-    gladiator whose fatigue reached 80 or higher. Idempotent (no-op if
-    already benched). The user is free to edit, disable, or delete it.
+# What Program.from_dict raises on a program dict it can't build: unknown node
+# kind / trigger / non-string name / out-of-range field (ValueError), missing
+# key (KeyError), wrong JSON shape (TypeError / AttributeError), pathological
+# nesting (RecursionError), int(inf) from JSON Infinity / 1e999 (OverflowError).
+_PROGRAM_BUILD_ERRORS = (ValueError, KeyError, TypeError, AttributeError,
+                         OverflowError, RecursionError)
+
+
+def _parse_json(text: str):
+    """json.loads for the importers. Returns (data, error message or None).
+
+    RecursionError is listed because the C decoder raises it — not a
+    ValueError — on deeply nested input, and an uncaught one would escape the
+    import dialog's button handler and crash the app.
     """
-    return Program(
-        name="bench tired",
-        trigger=Trigger.ON_BATTLE_END,
-        enabled=True,
-        body=[
-            ForEach(
-                var_name="f",
-                source="fighters",
-                where=BinOp(">=", FighterField(LocalVar("f"), "fatigue"), Const(80)),
-                body=[Action("bench", [LocalVar("f")])],
-            ),
-        ],
-    )
-
-
-def _example_activate_ready() -> Program:
-    """Built-in example: at the end of every arena battle, re-activate
-    every gladiator whose stamina has fully regenerated to 100. Pairs
-    with `bench tired` to auto-rotate fighters in and out of the active
-    roster as they tire and recover.
-    """
-    return Program(
-        name="activate",
-        trigger=Trigger.ON_BATTLE_END,
-        enabled=True,
-        body=[
-            ForEach(
-                var_name="f",
-                source="fighters",
-                where=BinOp(">=", FighterField(LocalVar("f"), "stamina"), Const(100)),
-                body=[Action("activate", [LocalVar("f")])],
-            ),
-        ],
-    )
+    try:
+        return json.loads(text), None
+    except (ValueError, TypeError, RecursionError) as e:
+        return None, f"invalid JSON: {e}"
 
 
 class _ManagerPersistMixin:
@@ -58,7 +43,10 @@ class _ManagerPersistMixin:
 
     def to_dict(self) -> dict:
         return {
-            "programs": [p.to_dict() for p in self.programs],
+            # Programs this build couldn't parse ride along untouched, so
+            # loading a newer build's save doesn't delete them on next save.
+            "programs": ([p.to_dict() for p in self.programs]
+                         + list(self._unparsed_programs)),
             "g_vars": dict(self.g_vars),
         }
 
@@ -67,13 +55,29 @@ class _ManagerPersistMixin:
         m = cls()
         if not d:
             return m
-        for raw in d.get("programs", []):
+        programs_raw = d.get("programs") or []
+        if not isinstance(programs_raw, list):
+            _log.warning("[ScriptManager] save 'programs' is %s, not a list — ignored",
+                         type(programs_raw).__name__)
+            programs_raw = []
+        for raw in programs_raw:
             try:
-                m.programs.append(Program.from_dict(raw))
-            except Exception:
-                # corrupt program — skip silently rather than blow up the save
+                p = Program.from_dict(raw)
+            except _PROGRAM_BUILD_ERRORS as e:
+                # Typically a program saved by a newer build (unknown block
+                # kind). Keep the raw dict so to_dict writes it back instead
+                # of the next autosave erasing it for good.
+                _log.warning("[ScriptManager] keeping unparsed program %r: %s",
+                             raw.get("name") if isinstance(raw, dict) else raw, e)
+                m._unparsed_programs.append(raw)
                 continue
-        m.g_vars = dict(d.get("g_vars", {}))
+            m.add_program(p)
+        g_vars = d.get("g_vars") or {}
+        if not isinstance(g_vars, dict):
+            _log.warning("[ScriptManager] save 'g_vars' is %s, not an object — reset",
+                         type(g_vars).__name__)
+            g_vars = {}
+        m.g_vars = dict(g_vars)
         return m
 
     # ---------- import / export ----------
@@ -87,7 +91,6 @@ class _ManagerPersistMixin:
         Wraps the raw program dict with a `kind` discriminator so the
         importer can refuse pasted unrelated JSON early.
         """
-        import json
         if not (0 <= index < len(self.programs)):
             raise IndexError(f"program index out of range: {index}")
         payload = {
@@ -98,7 +101,6 @@ class _ManagerPersistMixin:
 
     def export_all_json(self) -> str:
         """Serialize all programs + persistent globals as a bundle."""
-        import json
         payload = {
             "kind": self.EXPORT_KIND_BUNDLE,
             "programs": [p.to_dict() for p in self.programs],
@@ -111,12 +113,11 @@ class _ManagerPersistMixin:
 
         Accepts either the wrapped form (`{"kind": "...", "program": {...}}`)
         or a raw program dict, so quick paste-friendly export still works.
+        A name clash is resolved by add_program ("Farm" -> "Farm (2)").
         """
-        import json
-        try:
-            data = json.loads(text)
-        except (ValueError, TypeError) as e:
-            return f"invalid JSON: {e}"
+        data, err = _parse_json(text)
+        if err:
+            return err
         raw = None
         if isinstance(data, dict):
             if data.get("kind") == self.EXPORT_KIND_PROGRAM:
@@ -127,21 +128,20 @@ class _ManagerPersistMixin:
             return "not a program payload"
         try:
             p = Program.from_dict(raw)
-        except Exception as e:
+        except _PROGRAM_BUILD_ERRORS as e:
             return f"could not build program: {e}"
-        self.programs.append(p)
+        self.add_program(p)
         return None
 
     def import_all_json(self, text: str, replace: bool = True) -> str | None:
         """Import a bundle. `replace=True` overwrites the program list and
         g_vars; `False` appends programs and merges g_vars (existing keys
-        win). Returns error message or None on success.
+        win). Returns error message or None on success. Either way every
+        imported program goes through add_program, so names stay unique.
         """
-        import json
-        try:
-            data = json.loads(text)
-        except (ValueError, TypeError) as e:
-            return f"invalid JSON: {e}"
+        data, err = _parse_json(text)
+        if err:
+            return err
         if not isinstance(data, dict) or data.get("kind") != self.EXPORT_KIND_BUNDLE:
             return "not a script bundle"
         progs_raw = data.get("programs", [])
@@ -151,18 +151,20 @@ class _ManagerPersistMixin:
         for raw in progs_raw:
             try:
                 new_progs.append(Program.from_dict(raw))
-            except Exception as e:
+            except _PROGRAM_BUILD_ERRORS as e:
                 return f"could not build program: {e}"
         new_globals = data.get("g_vars", {}) or {}
         if not isinstance(new_globals, dict):
             return "bundle g_vars must be an object"
         if replace:
-            self.programs = new_progs
+            self.programs = []
+            self._unparsed_programs = []
             self.g_vars = dict(new_globals)
         else:
-            self.programs.extend(new_progs)
             for k, v in new_globals.items():
                 self.g_vars.setdefault(k, v)
+        for p in new_progs:
+            self.add_program(p)
         # invalidate per-program caches that referenced old keys
         self._tick_accum.clear()
         self.last_errors.clear()
@@ -177,7 +179,7 @@ class _ManagerPersistMixin:
         """
         if self.g_vars.get(_SEEDED_FLAG):
             return False
-        self.programs.append(_example_bench_tired())
-        self.programs.append(_example_activate_ready())
+        for tid in SEEDED_TEMPLATE_IDS:
+            self.add_program(template_by_id(tid).factory())
         self.g_vars[_SEEDED_FLAG] = True
         return True

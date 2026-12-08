@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Display metadata for AST entities — labels, descriptions, categories, colors.
 
 The AST itself keeps stable internal names (``bench``, ``activate``, ``hp``,
@@ -14,6 +14,7 @@ it are this file and the two language JSONs.
 """
 from __future__ import annotations
 
+from game.slots import EQUIPMENT_SLOTS
 from .builtins import BUILTIN_ENGINE_FIELDS
 
 
@@ -45,7 +46,8 @@ TRIGGER_ORDER = ("on_battle_end", "on_tick", "on_demand")
 #                a "(no-op on current build)" tag next to these so the user
 #                doesn't pick them and then wonder why nothing happens. The
 #                interpreter still accepts them — they just do nothing.
-#                Default: True (omitted means available).
+#                Default: True (omitted means available). No action on the
+#                current build sets it.
 ACTION_META: dict[str, dict] = {
     "bench":              {"label": "scr_act_bench",              "desc": "scr_act_bench_d",
                            "cat": "roster", "arg_labels": [None]},
@@ -231,8 +233,9 @@ CALL_LABELS: dict[str, str] = {
 
 # ---------- enum-like arg vocabularies ----------
 
-# Order is also the order shown in the inline picker.
-SLOT_OPTIONS = ("weapon", "armor", "accessory", "relic")
+# Order is also the order shown in the inline picker — the slot registry's
+# order (game/slots.py is the single source of slot ids).
+SLOT_OPTIONS = tuple(EQUIPMENT_SLOTS)
 # Subset of SLOT_OPTIONS without relic — used by the buy_* actions because
 # relics aren't sold in the forge; they only drop from expeditions. Picker
 # wouldn't have a single item to offer for slot="relic", so showing it
@@ -246,6 +249,10 @@ SLOT_LABELS: dict[str, str] = {
     "relic":     "scr_slot_relic",
 }
 
+# Picker order for hire(). The valid set is data/fighter_classes.json
+# (engine.hire_gladiator checks FIGHTER_CLASSES at run time); this tuple only
+# fixes the order and needs an i18n label per class, so it can't be derived —
+# tests/test_scripting_labels.py keeps it in parity with the data file.
 CLASS_OPTIONS = ("mercenary", "assassin", "tank", "berserker", "retiarius", "medicus")
 CLASS_LABELS: dict[str, str] = {
     "mercenary": "scr_class_mercenary",
@@ -307,13 +314,25 @@ ARG_VOCABULARIES: dict[tuple[str, int], tuple[str, ...]] = {
 }
 
 
+# i18n label table per vocabulary. BUYABLE_SLOT_OPTIONS is a subset of the
+# slots and shares their labels.
+_VOCAB_LABELS: dict[tuple[str, ...], dict[str, str]] = {
+    SLOT_OPTIONS:         SLOT_LABELS,
+    BUYABLE_SLOT_OPTIONS: SLOT_LABELS,
+    CLASS_OPTIONS:        CLASS_LABELS,
+}
+
+
+def vocab_label_map(vocab: tuple[str, ...]) -> dict[str, str]:
+    """value -> i18n key for every option of `vocab` (the value itself when
+    the vocabulary has no label table)."""
+    labels = _VOCAB_LABELS.get(vocab, {})
+    return {v: labels.get(v, v) for v in vocab}
+
+
 def vocab_label_for(action_name: str, arg_index: int, value: str) -> str | None:
     """Return the i18n key for an enum value, or None if no vocabulary applies."""
     vocab = ARG_VOCABULARIES.get((action_name, arg_index))
     if not vocab or value not in vocab:
         return None
-    if vocab is SLOT_OPTIONS:
-        return SLOT_LABELS.get(value)
-    if vocab is CLASS_OPTIONS:
-        return CLASS_LABELS.get(value)
-    return None
+    return _VOCAB_LABELS.get(vocab, {}).get(value)

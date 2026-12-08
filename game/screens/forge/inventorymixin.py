@@ -1,29 +1,15 @@
-# Build: 3
+# Build: 4
 """ForgeScreen _InventoryMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _batch_fill_grid
+from game.models import item_power_score
 
 
 class _InventoryMixin:
     @staticmethod
     def _item_total_stats(item):
-        """Composite 'power' score used for best/worst sort.
-
-        Returned as a tuple so Python sorts lexicographically:
-
-          1. enchantment flag — ANY enchanted item outranks ANY
-             unenchanted one (user request: enchantment beats +25).
-          2. power score — base stats × upgrade multiplier,
-             capturing the 20%-per-level upgrade mechanic so two
-             identical Abyssal Tridents rank +5 > +4 > +2.
-
-        Within each (enchanted / unenchanted) group, higher power wins.
-        """
-        base = item.get("str", 0) + item.get("agi", 0) + item.get("vit", 0)
-        lvl = item.get("upgrade_level", 0)
-        power = base * (1 + lvl * 0.2)
-        has_ench = 1 if item.get("enchantment") else 0
-        return (has_ench, power)
+        """Best/worst sort key — see game.models.item_power_score."""
+        return item_power_score(item)
 
 
     def _show_shop_preview(self, item):

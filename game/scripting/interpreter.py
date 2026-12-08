@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Tree-walking interpreter for the squad scripting language.
 
 Safety limits (configurable via constructor):
@@ -23,7 +23,7 @@ are defined in errors.py and re-exported here for external importers.
 """
 from __future__ import annotations
 from contextlib import nullcontext
-from typing import Any
+from typing import Any, Callable
 
 from . import ast_nodes as ast
 from .errors import ScriptError, BreakSignal, ContinueSignal  # noqa: F401
@@ -41,6 +41,7 @@ class Interpreter(_InterpreterExecMixin, _InterpreterEvalMixin):
         max_steps: int = 5000,
         max_loop_iters: int = 1000,
         max_loop_depth: int = 10,
+        tick_hook: Callable[["Interpreter"], None] | None = None,
     ):
         self.engine = engine
         self.program = program
@@ -56,6 +57,10 @@ class Interpreter(_InterpreterExecMixin, _InterpreterEvalMixin):
         self.max_steps = max_steps
         self.max_loop_iters = max_loop_iters
         self.max_loop_depth = max_loop_depth
+        # Called after every step with this interpreter (outside the state
+        # lock). The async runner uses it for cancel / throttle / guards; it
+        # may raise ScriptError to stop the run.
+        self._tick_hook = tick_hook
         # Serializes engine access against the Kivy main thread (RLock on
         # real engines — the synchronous trigger path re-enters while
         # idle_tick already holds it). Test stubs without state_lock get a
@@ -87,6 +92,8 @@ class Interpreter(_InterpreterExecMixin, _InterpreterEvalMixin):
         # per-loop cap below has the same opt-out.
         if self.max_steps > 0 and self.steps > self.max_steps:
             raise ScriptError(f"step limit exceeded ({self.max_steps})")
+        if self._tick_hook is not None:
+            self._tick_hook(self)
 
     def _exec_body(self, stmts):
         for s in stmts:

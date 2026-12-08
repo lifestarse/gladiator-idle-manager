@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """GameEngine _CombatFlowMixin — driving battles: start, stop, turns, skip."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -55,10 +55,7 @@ class _CombatFlowMixin:
             self._current_battle_messages = []
             # Refresh preview unless something stage-owned (boss / revenge) is
             # holding it — same guard used in refresh_arena_preview.
-            if (self.current_enemy is None
-                    or not getattr(self.current_enemy, "is_boss", False)) \
-                    and not self._revenge_common and not self._revenge_boss:
-                self._spawn_enemy()
+            self.refresh_arena_preview()
             self._mark_dirty()
             return True
 
@@ -78,6 +75,10 @@ class _CombatFlowMixin:
     def battle_next_turn(self):
         with self.state_lock:
             if not self.battle_mgr.is_active:
+                # A finished battle's VICTORY/DEFEAT state lingers in
+                # battle_mgr until the next start. Re-running the outcome
+                # pass on it would pay XP / kills / battle_log / battle_end
+                # (stamina, on_battle_end scripts) a second time.
                 return []
             events, result = self.battle_mgr.do_turn()
             self._collect_events(events)
@@ -87,6 +88,9 @@ class _CombatFlowMixin:
     def battle_skip(self):
         with self.state_lock:
             if not self.battle_mgr.is_active:
+                # Same guard as battle_next_turn: never re-resolve the
+                # previous battle's outcome (a scripted start_arena_battle
+                # with nobody available used to replay it on every call).
                 return []
             events, result = self.battle_mgr.do_full_battle()
             self._collect_events(events)
