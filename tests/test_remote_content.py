@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """Tests for the remote content overlay.
 
 The overlay's entire value depends on one property: a bad patch must be
@@ -24,6 +24,7 @@ def isolated_home(tmp_path, monkeypatch):
     import game.remote_content as rc
     monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(rc, "_enabled", None)
+    monkeypatch.setattr(rc, "_session_patches", {})
     monkeypatch.setattr(rc, "_armed", True)
     yield tmp_path
     monkeypatch.setattr(rc, "_enabled", None)
@@ -339,24 +340,26 @@ def test_patching_is_inert_when_nothing_is_cached(isolated_home):
 
 
 def test_a_cached_patch_is_applied():
+    """Only bundled languages are patched; every other language is a pack."""
     import game.remote_content as rc
-    _publish({"lang.uk": {"path": "uk.v2.json", "revision": 2}})
-    _cache.write("lang_uk", {"plain": "Кузня майстра"}, revision=2)
+    _publish({"lang.en": {"path": "en.v2.json", "revision": 2}})
+    _cache.write("lang_en", {"plain": "Кузня майстра"}, revision=2)
     data = json.loads(json.dumps(BUNDLED))
-    assert rc.patch_language("uk", data) == 1
+    assert rc.patch_language("en", data) == 1
     assert data["plain"] == "Кузня майстра"
 
 
 def test_a_launch_that_died_while_patched_drops_the_cache():
     """The whole point: a fatal patch costs one launch, not every install."""
     import game.remote_content as rc
-    _cache.write("lang_uk", {"plain": "Кузня майстра"}, revision=2)
+    _publish({"lang.en": {"path": "en.v2.json", "revision": 2}})
+    _cache.write("lang_en", {"plain": "Кузня майстра"}, revision=2)
     _cache.mark_applying()          # previous launch never cleared it
 
     data = json.loads(json.dumps(BUNDLED))
-    assert rc.patch_language("uk", data) == 0
+    assert rc.patch_language("en", data) == 0
     assert data["plain"] == BUNDLED["plain"]
-    assert _cache.read("lang_uk") is None
+    assert _cache.read("lang_en") is None
     assert not _cache.crashed_while_patched()
 
 
@@ -683,17 +686,41 @@ def test_an_empty_balance_revision_withdraws_the_cached_patch(monkeypatch):
     assert _cache.read("gamedata") is None
 
 
-def test_a_revision_that_killed_a_launch_is_not_fetched_again(monkeypatch):
-    """Safe-mode must not re-download the patch it just threw away, or every
-    other launch crashes until a new revision is published."""
+def _crashed_launch_under(revision):
+    """A patched launch with this balance revision cached died: the next
+    launch starts in safe mode."""
+    import game.remote_content as rc
+    _publish({"gamedata": {"path": f"balance.v{revision}.json", "revision": revision}})
+    _cache.write("gamedata", BALANCE, revision=revision)
+    _cache.mark_applying()
+    rc._enabled = None
+    assert rc.patch_gamedata(_balance_loader()) == 0     # safe-mode launch
+    assert _cache.read("gamedata") is None
+    rc._enabled = None                                   # the launch after
+
+
+def test_one_surviving_marker_does_not_quarantine_the_revision(monkeypatch):
+    """A marker also survives a launch the OS killed in its first seconds.
+    One strike costs a bundled launch and a re-download, never the patch."""
     import game.remote_content as rc
     manifest = {"schema": _manifest.SCHEMA, "entries": {
         "gamedata": {"path": "balance.v3.json", "revision": 3}}}
-    _publish(manifest["entries"])
-    _cache.write("gamedata", BALANCE, revision=3)
-    _cache.mark_applying()                      # the launch under rev 3 died
+    _crashed_launch_under(3)
+    fetched = _serve(monkeypatch, {"manifest.json": manifest,
+                                   "balance.v3.json": BALANCE})
+    assert rc.sync() == ["gamedata"]
+    assert "balance.v3.json" in fetched
+    assert _cache.revision("gamedata") == 3
 
-    assert rc.patch_gamedata(_balance_loader()) == 0     # safe-mode launch
+
+def test_a_revision_that_killed_two_launches_is_not_fetched_again(monkeypatch):
+    """Safe-mode must not keep re-downloading a patch that keeps killing
+    launches, or every other launch crashes until a new revision ships."""
+    import game.remote_content as rc
+    manifest = {"schema": _manifest.SCHEMA, "entries": {
+        "gamedata": {"path": "balance.v3.json", "revision": 3}}}
+    _crashed_launch_under(3)
+    _crashed_launch_under(3)
     fetched = _serve(monkeypatch, {"manifest.json": manifest,
                                    "balance.v3.json": BALANCE})
     assert rc.sync() == []
@@ -705,6 +732,44 @@ def test_a_revision_that_killed_a_launch_is_not_fetched_again(monkeypatch):
     _serve(monkeypatch, {"manifest.json": manifest, "balance.v4.json": BALANCE})
     assert rc.sync(force=True) == ["gamedata"]
     assert _cache.revision("gamedata") == 4
+
+
+def test_a_launch_that_survives_its_patch_clears_the_strike():
+    """Strikes count crashes in a row: a healthy launch in between resets them."""
+    import game.remote_content as rc
+    _crashed_launch_under(3)
+    _publish({"gamedata": {"path": "balance.v3.json", "revision": 3}})
+    _cache.write("gamedata", BALANCE, revision=3)        # re-downloaded by sync
+    assert rc.patch_gamedata(_balance_loader()) == 1
+    rc.confirm_healthy()
+    assert not _cache.crashed_while_patched()
+    _crashed_launch_under(3)
+    assert not _cache.is_quarantined("gamedata", 3)
+
+
+# ------------------------------------------- one decision per process
+
+def test_a_mid_session_reload_keeps_the_patch_the_launch_started_with(monkeypatch):
+    """A language switch re-runs load_all() while the background sync may
+    have cached a newer manifest (and maybe a newer patch). The session must
+    keep the balance it started with and leave the new download alone."""
+    import game.remote_content as rc
+    _publish({"gamedata": {"path": "balance.v2.json", "revision": 2}})
+    _cache.write("gamedata", BALANCE, revision=2)
+    assert rc.patch_gamedata(_balance_loader()) == 1     # startup
+
+    _publish({"gamedata": {"path": "balance.v3.json", "revision": 3}})
+    loader = _balance_loader()
+    assert rc.patch_gamedata(loader) == 1                # rev 3 not fetched yet
+    assert loader._weapons[0]["cost"] == 1
+    assert _cache.revision("gamedata") == 2              # not dropped mid-session
+
+    newer = {"weapons": {"rusty_blade": {"cost": 7}}}
+    _cache.write("gamedata", newer, revision=3)          # sync landed rev 3
+    loader = _balance_loader()
+    assert rc.patch_gamedata(loader) == 1
+    assert loader._weapons[0]["cost"] == 1               # still this launch's rev 2
+    assert _cache.read("gamedata") == newer              # kept for the next launch
 
 
 def test_a_manifest_stamped_in_the_future_is_stale(monkeypatch):
@@ -729,10 +794,10 @@ def test_an_unarmed_process_never_applies_or_raises_the_marker(monkeypatch):
     cache."""
     import game.remote_content as rc
     monkeypatch.setattr(rc, "_armed", False)
-    _publish({"lang.uk": {"path": "uk.v2.json", "revision": 2}})
-    _cache.write("lang_uk", {"plain": "Кузня майстра"}, revision=2)
+    _publish({"lang.en": {"path": "en.v2.json", "revision": 2}})
+    _cache.write("lang_en", {"plain": "Кузня майстра"}, revision=2)
     data = json.loads(json.dumps(BUNDLED))
-    assert rc.patch_language("uk", data) == 0
+    assert rc.patch_language("en", data) == 0
     assert data == BUNDLED
     assert not _cache.crashed_while_patched()
 

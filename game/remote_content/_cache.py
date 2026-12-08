@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """On-device cache for remote content, plus the safe-mode marker.
 
 Patches fetched during a run are applied on the NEXT launch, never mid-session.
@@ -14,12 +14,16 @@ release — hours of review — as the only remedy. Instead:
              else             -> write marker, apply patches
     UI built successfully     -> clear marker
 
-so a fatal patch costs exactly one launch and then heals itself. Dropping the
-cache alone would not be enough: the same launch's background sync would see no
-cached revision and fetch the very same patch again, so every other launch
-would crash until a new revision is published. The revisions that were cached
-when the launch died are therefore QUARANTINED, and sync() refuses to cache a
-quarantined revision again. A new revision of the same patch is not affected.
+so a fatal patch heals itself. Dropping the cache alone would not be enough:
+the same launch's background sync would see no cached revision and fetch the
+very same patch again, so every other launch would crash until a new revision
+is published. Each surviving marker therefore counts a STRIKE against the
+revisions that were cached when the launch died, and a revision with
+STRIKES_TO_QUARANTINE strikes in a row is quarantined: sync() refuses to cache
+it again. A single strike only costs one bundled launch and a re-download — a
+marker also survives a launch the OS killed in its first seconds, which is not
+the patch's fault — and a launch that survives its patches clears the count.
+A new revision of the same patch is not affected.
 """
 from __future__ import annotations
 
@@ -34,10 +38,11 @@ _log = logging.getLogger(__name__)
 CACHE_PREFIX = ".gladiator_content_"
 CACHE_SUFFIX = ".json"
 MARKER_NAME = ".gladiator_content_applying"
-# {cache name: revision} of patches that were cached when a launch died. No
-# .json suffix on purpose, like the marker: it must survive discard_all() and
-# must not count as a cached patch.
+# {cache name: [revision, strikes]} — patched launches in a row that died with
+# this revision cached. No .json suffix on purpose, like the marker: it must
+# survive discard_all() and must not count as a cached patch.
 QUARANTINE_NAME = ".gladiator_content_quarantine"
+STRIKES_TO_QUARANTINE = 2
 
 
 def _path(name):
@@ -128,7 +133,8 @@ def _quarantine_path():
     return user_data_dir() / QUARANTINE_NAME
 
 
-def _quarantined():
+def _strikes():
+    """{cache name: [revision, strikes]}; malformed records are ignored."""
     path = _quarantine_path()
     if not path.exists():
         return {}
@@ -138,36 +144,62 @@ def _quarantined():
     except (json.JSONDecodeError, OSError) as exc:
         _log.warning("[remote] unreadable quarantine list: %s", exc)
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    return {name: list(record) for name, record in data.items()
+            if isinstance(record, list) and len(record) == 2
+            and isinstance(record[1], int)}
 
 
-def quarantine_cached():
-    """Remember the revision of every cached patch as one that killed a launch.
+def _write_strikes(strikes):
+    try:
+        with open(_quarantine_path(), "w", encoding="utf-8") as handle:
+            json.dump(strikes, handle)
+    except OSError as exc:
+        _log.warning("[remote] could not write quarantine list: %s", exc)
 
-    Called before discard_all() when the marker survived a launch. Only entries
-    that carry a revision count — the manifest is cached without one and is
-    not a patch.
+
+def record_strike():
+    """Count a strike against the revision of every cached patch.
+
+    Called before discard_all() when the marker survived a launch. A strike
+    against the same revision as last time adds to its count; a different
+    revision starts over at one. Only entries that carry a revision count —
+    the manifest is cached without one and is not a patch.
     """
-    bad = _quarantined()
+    strikes = _strikes()
     try:
         for path in cache_files():
             name = path.name[len(CACHE_PREFIX):-len(CACHE_SUFFIX)]
             rev = revision(name)
-            if rev is not None:
-                bad[name] = rev
+            if rev is None:
+                continue
+            previous = strikes.get(name)
+            count = previous[1] + 1 if previous and previous[0] == rev else 1
+            strikes[name] = [rev, count]
     except OSError as exc:
         _log.warning("[remote] could not enumerate caches: %s", exc)
-    try:
-        with open(_quarantine_path(), "w", encoding="utf-8") as handle:
-            json.dump(bad, handle)
-    except OSError as exc:
-        _log.warning("[remote] could not write quarantine list: %s", exc)
-    return bad
+    _write_strikes(strikes)
+    return strikes
+
+
+def forget_strikes(survived):
+    """Clear the count of each {cache name: revision} a launch survived."""
+    strikes = _strikes()
+    cleared = [name for name, rev in survived.items()
+               if name in strikes and strikes[name][0] == rev]
+    if not cleared:
+        return
+    for name in cleared:
+        del strikes[name]
+    _write_strikes(strikes)
 
 
 def is_quarantined(name, rev):
-    """True if this exact revision of a patch was cached when a launch died."""
-    return rev is not None and _quarantined().get(name) == rev
+    """True if this exact revision died with STRIKES_TO_QUARANTINE launches."""
+    record = _strikes().get(name)
+    return (rev is not None and record is not None and record[0] == rev
+            and record[1] >= STRIKES_TO_QUARANTINE)
 
 
 def _marker():

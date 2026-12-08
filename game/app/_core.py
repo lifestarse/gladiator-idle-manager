@@ -1,4 +1,4 @@
-# Build: 15
+# Build: 16
 """GladiatorIdleApp core."""
 from game.app._shared import *  # noqa: F401,F403
 from game.app._shared import _log
@@ -403,3 +403,8 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
         save_data = self.engine.save()
         if cloud_save_manager.is_connected:
             cloud_save_manager.upload_save(save_data)
+        # A clean exit is not a crash under a remote patch: lower the
+        # safe-mode marker even if the 6 s settle timer never fired, or the
+        # next launch would count a strike against a healthy patch.
+        from game.remote_content import confirm_healthy
+        confirm_healthy()
