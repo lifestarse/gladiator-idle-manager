@@ -1,11 +1,11 @@
-# Build: 1
+# Build: 2
 """Attack resolution (_resolve_attack)."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
 from ._types import BattleEvent
 
 
-def _resolve_attack(attacker, defender, is_boss=False, force_crit=False,
+def _resolve_attack(attacker, defender, force_crit=False,
                     damage_mult=1.0, atk_cache=None, def_cache=None):
     """Resolve a single attack: crit -> damage -> dodge -> event.
     Returns (BattleEvent, actual_damage, is_crit).

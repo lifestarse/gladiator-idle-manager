@@ -1,4 +1,4 @@
-# Build: 20
+# Build: 21
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -66,8 +66,9 @@ class GameEngine(
         self.fighters: list[Fighter] = []
         self.active_fighter_idx = 0
         self.arena_tier = 1
-        self.wins = 0
-        self.total_wins = 0
+        self.wins = 0           # battles won this run (reset on roguelike reset)
+        self.total_wins = 0     # battles won, lifetime
+        self.total_kills = 0    # enemies killed in won battles, lifetime
         self.total_deaths = 0
         self.graveyard: list[dict] = []
         # Unsaved battle leftovers: preview/current enemy, revenge waves,

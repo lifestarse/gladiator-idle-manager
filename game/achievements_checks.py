@@ -1,8 +1,28 @@
-# Build: 3
+# Build: 4
 """Achievement condition-checker builder (split from achievements.py)."""
 import logging
 
+from game.slots import EQUIPMENT_SLOTS
+
 _log = logging.getLogger(__name__)
+
+# "Equip any item from the Anvil": the slots the forge sells. Relics come
+# from expeditions, not the Anvil, so they stay out of this one condition.
+_ANVIL_SLOTS = ("weapon", "armor", "accessory")
+
+
+def count_alive_fighters(engine):
+    """Fighters still alive (not permadead). Shared by achievement
+    conditions and story quests/tutorial triggers."""
+    return sum(1 for f in engine.fighters if f.alive)
+
+
+def count_relics(engine):
+    """Relics owned: equipped on any fighter plus carried in inventory.
+    Shared by achievement conditions and story quests."""
+    return (sum(1 for f in engine.fighters if f.equipment.get("relic"))
+            + sum(1 for i in engine.inventory if i.get("slot") == "relic"))
+
 
 def _build_check(condition):
     """Convert a JSON condition dict into a callable check(engine) -> bool."""
@@ -33,7 +53,7 @@ def _build_check(condition):
         return lambda e, a=getter, v=val: getattr(e, a, 0) >= v
 
     if ctype == "fighters_alive_gte":
-        return lambda e, v=val: len([f for f in e.fighters if f.alive]) >= v
+        return lambda e, v=val: count_alive_fighters(e) >= v
 
     if ctype == "fighter_level_gte":
         return lambda e, v=val: any(f.level >= v for f in e.fighters if f.alive)
@@ -63,7 +83,7 @@ def _build_check(condition):
 
     if ctype == "has_equipped_item":
         return lambda e: any(
-            any(f.equipment.get(s) for s in ["weapon", "armor", "accessory"])
+            any(f.equipment.get(s) for s in _ANVIL_SLOTS)
             for f in e.fighters if f.alive
         )
 
@@ -72,16 +92,13 @@ def _build_check(condition):
             any(
                 f.equipment.get(s, {}).get("rarity") == v
                 if f.equipment.get(s) else False
-                for s in ["weapon", "armor", "accessory"]
+                for s in EQUIPMENT_SLOTS
             )
             for f in e.fighters if f.alive
         )
 
     if ctype == "relics_collected_gte":
-        return lambda e, v=val: (
-            sum(1 for f in e.fighters if f.equipment.get("relic")) +
-            sum(1 for i in e.inventory if i.get("slot") == "relic")
-        ) >= v
+        return lambda e, v=val: count_relics(e) >= v
 
     if ctype == "has_permanent_injury":
         return lambda e: any(

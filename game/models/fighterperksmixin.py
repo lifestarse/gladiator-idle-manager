@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """Fighter _FighterPerksMixin — perk effect aggregation + active skill lookup."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -19,18 +19,19 @@ class _FighterPerksMixin:
         """Sum effect values of given type from every source the fighter has:
         the class passive ability, unlocked perks, and equipped-item passives.
 
-        Override semantic: if any source declares `{effect_type}_upgrade`,
-        its value REPLACES the entire base sum. Used by perks that
-        upgrade a passive (Resurgence: Field Surgery 3% → 5%; Riposte:
-        Net Mastery 50% → 75%) — without this, the upgrade variant was a
-        type mismatch and silently did nothing. Multiple upgrades in the
-        same chain pick the largest value.
+        Override semantic: if the class passive or a perk declares
+        `{effect_type}_upgrade`, its value REPLACES the class+perk sum. Used
+        by perks that upgrade a passive (Resurgence: Field Surgery 3% → 5%;
+        Riposte: Net Mastery 50% → 75%) — without this, the upgrade variant
+        was a type mismatch and silently did nothing. Multiple upgrades in
+        the same chain pick the largest value.
 
-        Equipment is the third source and it is intentionally routed through
-        the same `_consume`. Static item passives name an existing effect type,
-        so folding them in here makes every downstream consumer item-aware at
-        once — the derived stats in fighterstatsmixin, `reduce_injury_severity`
-        in _fighter.py, and the five perk-derived keys snapshotted by
+        Equipment is the third source and is ADDED after that override: an
+        upgrade perk upgrades the class passive, it does not cancel the gear.
+        Static item passives name an existing effect type, so folding them in
+        here makes every downstream consumer item-aware at once — the derived
+        stats in fighterstatsmixin, `reduce_injury_severity` in _fighter.py,
+        and the five perk-derived keys snapshotted by
         BattleManager._fighter_stats — with no per-consumer wiring and no new
         code in the battle loop.
         """
@@ -68,17 +69,19 @@ class _FighterPerksMixin:
         # slot #n activates only from +(n+1)*PASSIVE_SLOT_UNLOCK_STEP, and a
         # locked slot must contribute nothing. Battle is covered through the
         # same gate — BattleManager._fighter_stats snapshots via this method.
+        items = 0.0
         if COMPILED_PASSIVES:
             for slot in EQUIPMENT_SLOTS:
                 item = self.equipment.get(slot)
                 if not item:
                     continue
                 for spec in COMPILED_PASSIVES.get(item.get("id", ""), ()):
-                    if (spec.static_effect is not None
+                    eff = spec.static_effect
+                    if (eff is not None and eff["type"] == effect_type
                             and is_unlocked(spec, item)):
-                        _consume(spec.static_effect)
+                        items += eff["value"]
 
-        return upgrade if upgrade is not None else base
+        return (upgrade if upgrade is not None else base) + items
 
     def get_active_skill(self):
         """Return the active skill definition dict for this fighter's class, or None."""

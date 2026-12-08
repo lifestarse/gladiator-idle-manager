@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Battle type definitions (enums, state dataclasses)."""
 from ._shared import *  # noqa: F401,F403
 
@@ -7,8 +7,6 @@ class BattlePhase(Enum):
     IDLE = auto()
     STARTING = auto()
     TURN_PLAYER = auto()
-    TURN_ENEMY = auto()
-    TURN_RESOLVE = auto()
     VICTORY = auto()
     DEFEAT = auto()
     BOSS_INTRO = auto()
@@ -37,7 +35,18 @@ class BattleEvent:
 
 
 class EnemyStatusTracker:
-    """Tracks status effect state for a single enemy during battle."""
+    """Tracks status effect state for a single enemy during battle.
+
+    The enemy's ATK/DEF are DERIVED for the duration of the fight:
+    `original_*` is the snapshot taken at battle start, and every in-fight
+    modifier (berserk bonus, weaken/frostbite ATK debuff, corruption DEF
+    debuff) is stored here as a fraction. `apply_stats` is the single place
+    that writes enemy.attack / enemy.defense from those, so two modifiers
+    can't overwrite each other (berserk used to wipe an active weaken every
+    turn), and `restore_stats` hands the base values back when the fight
+    ends — a surviving enemy carries over into revenge with its real stats,
+    not with this fight's berserk stacks or debuffs baked in.
+    """
     def __init__(self, original_attack, original_defense=0):
         self.status_buildup = {}  # dynamic: populated on first hit per enchantment
         self.active_effects = []  # list of active status effect dicts
@@ -45,6 +54,25 @@ class EnemyStatusTracker:
         self.original_defense = original_defense
         self.skip_next_turn = False  # paralyze flag
         self.modifier_state = {}    # boss modifier per-fight state
+        self.atk_bonus_pct = 0.0    # boss berserk, additive on original ATK
+        self.atk_debuff_pct = 0.0   # weaken / frostbite, 0 when expired
+        self.def_debuff_pct = 0.0   # corruption, 0 when expired
+
+    def apply_stats(self, enemy):
+        """Write the enemy's effective ATK/DEF from base + active modifiers."""
+        attack = self.original_attack + int(self.original_attack * self.atk_bonus_pct)
+        if self.atk_debuff_pct:
+            attack = int(attack * (1 - self.atk_debuff_pct))
+        enemy.attack = attack
+        defense = self.original_defense
+        if self.def_debuff_pct:
+            defense = int(defense * (1 - self.def_debuff_pct))
+        enemy.defense = defense
+
+    def restore_stats(self, enemy):
+        """Hand the battle-start ATK/DEF back (end of fight)."""
+        enemy.attack = self.original_attack
+        enemy.defense = self.original_defense
 
 
 class SkillState:
@@ -65,15 +93,11 @@ class BattleState:
         self.phase = BattlePhase.IDLE
         self.turn_number = 0
         self.player_fighters = []
-        self.current_fighter_idx = 0
         self.enemies = []
         self.current_enemy_idx = 0
         self.events = []
         self.is_boss_fight = False
-        self.boss_defeated = False
-        self.all_defeated = False
         self.gold_earned = 0
-        self.skip_mode = False
         self.enemy_status: dict = {}
         # Active skill system
         self.skill_states: dict = {}    # id(fighter) -> SkillState
@@ -102,29 +126,12 @@ class BattleState:
         self.enemy_stun_immunity: dict = {}
 
     @property
-    def current_fighter(self):
-        if 0 <= self.current_fighter_idx < len(self.player_fighters):
-            f = self.player_fighters[self.current_fighter_idx]
-            if f.alive and f.hp > 0:
-                return f
-        return None
-
-    @property
     def current_enemy(self):
         if 0 <= self.current_enemy_idx < len(self.enemies):
             e = self.enemies[self.current_enemy_idx]
             if e.hp > 0:
                 return e
         return None
-
-    def next_alive_fighter(self):
-        for i in range(len(self.player_fighters)):
-            idx = (self.current_fighter_idx + 1 + i) % len(self.player_fighters)
-            f = self.player_fighters[idx]
-            if f.alive and f.hp > 0:
-                self.current_fighter_idx = idx
-                return True
-        return False
 
     def next_alive_enemy(self):
         for i in range(len(self.enemies)):

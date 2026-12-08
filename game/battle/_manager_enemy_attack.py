@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """BattleManager _EnemyAttackPhaseMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -106,8 +106,7 @@ class _EnemyAttackPhaseMixin:
             combined_dr = 1 - (1 - dr) * (1 - shield_dr)
             hp_before = target.hp
             ev, actual, is_crit = _resolve_attack(
-                enemy, target, is_boss=s.is_boss_fight,
-                def_cache=def_cache)
+                enemy, target, def_cache=def_cache)
             if combined_dr > 0 and actual > 0:
                 reduced = max(1, int(actual * (1 - combined_dr)))
                 target.hp = max(0, hp_before - reduced)
@@ -148,6 +147,7 @@ class _EnemyAttackPhaseMixin:
         if s.any_fighters_alive():
             return False
         s.phase = BattlePhase.DEFEAT
+        self._restore_enemy_base_stats()
         events.append(BattleEvent(
             "defeat", message=t("battle_all_down"),
         ))

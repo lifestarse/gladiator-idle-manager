@@ -1,10 +1,11 @@
-# Build: 2
+# Build: 3
 """Static passive kinds — declarations only, no mechanics.
 
 A static kind names an existing `get_perk_effects` effect type, so the
 mechanic is already implemented and already tested: Fighter.get_perk_effects
-sums it, `_consume`'s `*_upgrade`-replaces-sum override applies to it, and
-every consumer picks it up untouched. For `lifesteal_pct` that is
+sums it on top of the class/perk total (a `*_upgrade` perk replaces only
+that class/perk part, never the gear), and every consumer picks it up
+untouched. For `lifesteal_pct` that is
 BattleManager._fighter_stats (game/battle/_manager_stats.py:44) feeding the
 on-hit heal in _player_attack_phase.
 

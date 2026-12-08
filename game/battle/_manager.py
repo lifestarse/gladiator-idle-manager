@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """BattleManager core — orchestrates turns and mixin phases."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -15,9 +15,10 @@ from ._manager_stats import _StatsMixin
 
 
 class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPhasesMixin, _SkillsMixin, _StatsMixin):
-    # Last-resort safety against infinite loops only (both sides permanent
-    # dodge/heal lock). Real battle length is player-driven — no artificial
-    # cap on a legit fight.
+    # Absolute ceiling for skip mode. The practical guard against a
+    # dodge/heal lock is the stalemate detector in do_full_battle
+    # (SKIP_BATTLE_STALEMATE_TURNS); a fight that keeps making progress has
+    # no artificial cap below this.
     MAX_SKIP_BATTLE_TURNS = 1_000_000
 
     def __init__(self, engine):
@@ -136,7 +137,6 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
         events: list[BattleEvent] for animation.
         result: BattleResult describing current outcome (ongoing/victory/defeat).
         """
-        s = self.state
         events = self._do_turn_events()
         return events, self._build_result()
 
@@ -179,15 +179,41 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
         events.append(BattleEvent("message", message=t("battle_turn", n=s.turn_number)))
         return events
 
+    def _progress_marks(self):
+        """(total enemy HP, total standing-fighter HP) — a fight is making
+        progress while either side keeps reaching a new low."""
+        s = self.state
+        enemy_hp = sum(e.hp for e in s.enemies if e.hp > 0)
+        fighter_hp = sum(f.hp for f in s.player_fighters
+                         if f.alive and f.hp > 0)
+        return enemy_hp, fighter_hp
+
     def do_full_battle(self):
-        """Run entire battle instantly (skip mode). Returns (events, result)."""
+        """Run entire battle instantly (skip mode). Returns (events, result).
+
+        Runs on the caller's thread under engine.state_lock (the Skip button
+        calls it from the Kivy main thread), so a dodge/regen lock must end
+        fast: once neither side's total HP has reached a new low for
+        SKIP_BATTLE_STALEMATE_TURNS turns, the fight is a stalemate and is
+        forced to a defeat — the same outcome the 1M-turn ceiling gave, minus
+        the minutes-long freeze and millions of accumulated events.
+        """
         all_events = []
         start_turn = self.state.turn_number
+        best_enemy_hp, best_fighter_hp = self._progress_marks()
+        last_progress_turn = start_turn
         while self.state.phase not in (BattlePhase.VICTORY, BattlePhase.DEFEAT,
                                         BattlePhase.IDLE):
             events = self._do_turn_events()
             all_events.extend(events)
-            if self.state.turn_number - start_turn > self.MAX_SKIP_BATTLE_TURNS:
+            turn = self.state.turn_number
+            enemy_hp, fighter_hp = self._progress_marks()
+            if enemy_hp < best_enemy_hp or fighter_hp < best_fighter_hp:
+                best_enemy_hp = min(best_enemy_hp, enemy_hp)
+                best_fighter_hp = min(best_fighter_hp, fighter_hp)
+                last_progress_turn = turn
+            stalled = turn - last_progress_turn > SKIP_BATTLE_STALEMATE_TURNS
+            if stalled or turn - start_turn > self.MAX_SKIP_BATTLE_TURNS:
                 # Stuck-loop safety: force-terminate by KO'ing every still-
                 # standing fighter through handle_fighter_death (same path the
                 # natural defeat uses), so injuries/permadeaths are applied
@@ -226,4 +252,7 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
         if not self.is_active:
             return False
         self.state.phase = BattlePhase.IDLE
+        # Partial damage stays (see above), but this fight's berserk stacks
+        # and debuffs must not follow the enemies into the next battle.
+        self._restore_enemy_base_stats()
         return True

@@ -382,7 +382,7 @@
       "desc": "Complete the first story chapter",
       "category": "story",
       "diamonds": 100,
-      "condition": {"type": "story_chapter_gte", "value": 2}
+      "condition": {"type": "story_chapter_gte", "value": 1}
     },
     {
       "id": "ch3_complete",
@@ -390,7 +390,7 @@
       "desc": "Complete story chapter 3",
       "category": "story",
       "diamonds": 100,
-      "condition": {"type": "story_chapter_gte", "value": 4}
+      "condition": {"type": "story_chapter_gte", "value": 3}
     },
     {
       "id": "story_complete",

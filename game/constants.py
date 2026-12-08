@@ -1,4 +1,4 @@
-# Build: 18
+# Build: 19
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -197,6 +197,12 @@ BOSS_CRIT_MIN = 0.35
 # stun_turns=2, immunity=4 yields a 5-turn cycle (2 stunned, 3 attacks)
 # = 40% boss downtime even with unlimited retiarii. Lower → more downtime.
 BOSS_STUN_IMMUNITY_TURNS = 4
+
+# Skip-mode stalemate guard (BattleManager.do_full_battle): a skipped fight in
+# which neither side's total HP reaches a new low for this many turns is a
+# dodge/regen lock and is forced to a defeat. A fight that is still being won
+# or lost keeps setting new lows every few turns, so it never trips this.
+SKIP_BATTLE_STALEMATE_TURNS = 500
 
 # --- HP healing costs (engine.py) ---
 HP_HEAL_TIER_MULT = 1.2         # heal cost scales with tier

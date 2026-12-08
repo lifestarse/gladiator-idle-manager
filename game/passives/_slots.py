@@ -1,12 +1,12 @@
-# Build: 1
+# Build: 2
 """Passive slot arithmetic — count, unlock thresholds, unlock predicate.
 
 An item's passive slot count equals its rarity rank (common 1 ... legendary 5),
 and slot #n activates once the item is upgraded to (n + 1) *
 PASSIVE_SLOT_UNLOCK_STEP. Both facts are DERIVED, never stored:
 
-* the slot index is the ``#n`` suffix already parsed by PassiveSpec.index, so
-  data/item_passives.json needs no extra field, and a remote patch (which can
+* the slot index is the ``#n`` suffix, parsed once at compile time into
+  PassiveSpec.index, so data/item_passives.json needs no extra field, and a remote patch (which can
   rewrite that file wholesale) cannot desync a stored threshold from the
   rarity's slot count — a formula cannot drift;
 * the slot count reuses RARITY_MAX_UPGRADE through get_max_upgrade, so

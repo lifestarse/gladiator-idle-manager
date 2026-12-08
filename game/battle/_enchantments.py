@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Enchantment trigger and status-tick logic."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -46,8 +46,9 @@ def _trigger_enchantment(state, target, ench_id, ench, attacker=None):
         # frostbite
         dmg = max(1, int(target.max_hp * ench["burst_pct"]))
         target.hp = max(0, target.hp - dmg)
-        reduction = ench.get("atk_reduction_pct", ench.get("reduction_pct", 0.2))
-        target.attack = int(tracker.original_attack * (1 - reduction))
+        tracker.atk_debuff_pct = ench.get("atk_reduction_pct",
+                                          ench.get("reduction_pct", 0.2))
+        tracker.apply_stats(target)
         _apply_debuff(tracker, "atk_debuff", ench["debuff_turns"])
         events.append(BattleEvent("status", defender=target.name, damage=dmg,
             message=t("battle_frostbite", target=target.name, dmg=_fn(dmg))))
@@ -70,8 +71,8 @@ def _trigger_enchantment(state, target, ench_id, ench, attacker=None):
 
     elif effect == "def_reduction":
         # corruption
-        reduction = ench.get("reduction_pct", 0.3)
-        target.defense = int(tracker.original_defense * (1 - reduction))
+        tracker.def_debuff_pct = ench.get("reduction_pct", 0.3)
+        tracker.apply_stats(target)
         _apply_debuff(tracker, "def_debuff", ench.get("debuff_turns", 3))
         events.append(BattleEvent("status", defender=target.name,
             message=t("battle_corruption", target=target.name)))
@@ -91,8 +92,8 @@ def _trigger_enchantment(state, target, ench_id, ench, attacker=None):
 
     elif effect == "atk_reduction":
         # weaken
-        reduction = ench.get("reduction_pct", 0.25)
-        target.attack = int(tracker.original_attack * (1 - reduction))
+        tracker.atk_debuff_pct = ench.get("reduction_pct", 0.25)
+        tracker.apply_stats(target)
         _apply_debuff(tracker, "atk_debuff", ench.get("debuff_turns", 4))
         events.append(BattleEvent("status", defender=target.name,
             message=t("battle_weaken", target=target.name)))
@@ -148,11 +149,13 @@ def _process_status_ticks(state):
             else:
                 # Restore stats when debuffs expire
                 if eff["type"] == "atk_debuff":
-                    enemy.attack = tracker.original_attack
+                    tracker.atk_debuff_pct = 0.0
+                    tracker.apply_stats(enemy)
                     events.append(BattleEvent("status", defender=enemy.name,
                         message=t("battle_atk_restored", target=enemy.name)))
                 elif eff["type"] == "def_debuff":
-                    enemy.defense = tracker.original_defense
+                    tracker.def_debuff_pct = 0.0
+                    tracker.apply_stats(enemy)
                     events.append(BattleEvent("status", defender=enemy.name,
                         message=t("battle_def_restored", target=enemy.name)))
         tracker.active_effects = remaining
