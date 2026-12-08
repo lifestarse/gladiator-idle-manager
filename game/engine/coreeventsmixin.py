@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _CoreEventsMixin — battle-end subscriptions, event log, leaderboards."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -33,6 +33,13 @@ class _CoreEventsMixin:
         # nested battle's phase/gold from battle_mgr.state and showed the
         # wrong outcome. Several battles between two ticks coalesce into one
         # on_battle_end run. Direct _emit_battle_end calls still run inline.
+        #
+        # A battle that ends while an on_battle_end run is in progress (a
+        # script's start_arena_battle) must not queue another run: otherwise
+        # every flush starts a battle that re-queues the next flush and the
+        # scripts farm on their own once per idle tick.
+        if self._on_battle_end_running:
+            return
         if self._battle_resolving:
             self._battle_end_scripts_pending = True
             return
@@ -53,8 +60,10 @@ class _CoreEventsMixin:
         # RecursionError instead of farming one battle per natural Arena tick.
         # With the guard, scripted battles fire-and-forget: the inner battle
         # still resolves (gold/wins/loss recorded), but its on_battle_end
-        # event is swallowed so we don't pile programs on top of each other.
-        if getattr(self, "_on_battle_end_running", False):
+        # event is swallowed (neither run inline nor queued for the next
+        # idle_tick, see _on_battle_end_scripts), so we don't pile programs
+        # on top of each other.
+        if self._on_battle_end_running:
             return
         self._on_battle_end_running = True
         try:

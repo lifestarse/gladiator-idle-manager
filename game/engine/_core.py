@@ -1,4 +1,4 @@
-# Build: 19
+# Build: 20
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -76,6 +76,9 @@ class GameEngine(
         # True only while _post_battle_check emits battle_end (defers the
         # on_battle_end scripts out of the battle call stack).
         self._battle_resolving = False
+        # True while scripts.on_battle_end runs; battles that end inside it
+        # neither re-enter nor queue on_battle_end (see _CoreEventsMixin).
+        self._on_battle_end_running = False
         self.expedition_log: list[str] = []
         self.total_gold_earned = 0.0
 

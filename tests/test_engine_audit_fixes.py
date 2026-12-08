@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Regression tests for the 2026-12 engine audit fixes (engine#0..#10 and
 related findings): save write serialization, phantom battle results,
 permadeath across reloads, transient state on load, healing charges,
@@ -227,6 +227,26 @@ def test_battle_end_scripts_run_on_next_tick_not_inside_the_battle(engine):
     assert engine.scripts.g_vars["n"] == 1
     engine.idle_tick(0.0)
     assert engine.scripts.g_vars["n"] == 1
+
+
+def test_battle_started_by_on_battle_end_script_does_not_requeue(engine):
+    """farm to 500k: one UI battle buys exactly one scripted battle, not a
+    self-sustaining chain of one battle per idle_tick."""
+    from game.scripting import templates
+    _loaded(engine)
+    engine.scripts.programs.clear()
+    prog = templates._t_farm_to_500k()
+    prog.enabled = True
+    engine.scripts.add_program(prog)
+    _win_one_battle(engine)
+    battles_after_ui = len(engine.battle_log)
+    for _ in range(6):
+        for f in engine.fighters:
+            f.fatigue = 0
+            f.hp = f.max_hp
+        engine.idle_tick(0.0)
+    assert len(engine.battle_log) == battles_after_ui + 1
+    assert engine._battle_end_scripts_pending is False
 
 
 # ---------- lens-cycles#3: load stops the background script ----------
