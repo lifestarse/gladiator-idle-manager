@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """AST nodes for the squad scripting mini-language.
 
 All nodes are dataclasses that round-trip via `node_to_dict` / `node_from_dict`.
@@ -218,6 +218,13 @@ class Program:
     g_var_init: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
+        # The name is the program's identity (ScriptManager hashes it for
+        # unique naming and keys run bookkeeping by it); a list/dict name
+        # from pasted JSON or a hand-edited save must be rejected here, where
+        # the builders' error handling catches it.
+        if not isinstance(self.name, str):
+            raise ValueError(
+                f"program name must be a string, got {type(self.name).__name__}")
         if self.trigger not in Trigger.ALL:
             raise ValueError(f"unknown trigger: {self.trigger!r}")
         if self.tick_interval < 1 or self.tick_interval > 3600:

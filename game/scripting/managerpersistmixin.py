@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """ScriptManager _ManagerPersistMixin — save dicts, import/export, example seeding."""
 from __future__ import annotations
 import json
@@ -18,9 +18,9 @@ _SEEDED_FLAG = "_examples_seeded"
 SEEDED_TEMPLATE_IDS = ("t1", "t2")
 
 # What Program.from_dict raises on a program dict it can't build: unknown node
-# kind / trigger / out-of-range field (ValueError), missing key (KeyError),
-# wrong JSON shape (TypeError / AttributeError), pathological nesting
-# (RecursionError), int(inf) from JSON Infinity / 1e999 (OverflowError).
+# kind / trigger / non-string name / out-of-range field (ValueError), missing
+# key (KeyError), wrong JSON shape (TypeError / AttributeError), pathological
+# nesting (RecursionError), int(inf) from JSON Infinity / 1e999 (OverflowError).
 _PROGRAM_BUILD_ERRORS = (ValueError, KeyError, TypeError, AttributeError,
                          OverflowError, RecursionError)
 

@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """Regression tests for the 2026-07-24 audit fixes.
 
 Covers:
@@ -185,7 +185,7 @@ def test_bad_external_data_sets_load_failed(engine):
 
 
 def test_save_write_failure_surfaces_toast(engine, monkeypatch):
-    def boom(data):
+    def boom(data, generation=None):
         raise OSError("disk full")
     monkeypatch.setattr(engine, "_write_save_to_disk", boom)
     engine.pending_notifications.clear()

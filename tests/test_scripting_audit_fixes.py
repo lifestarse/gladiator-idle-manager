@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Regression tests for the scripting-core audit (2026-12).
 
 Each test names the audit finding it pins.
@@ -263,6 +263,32 @@ def test_infinity_tick_interval_is_kept_unparsed_and_others_load():
     assert bad in m._unparsed_programs
 
 
+# ---------- review: a non-string program name must not escape the builders ----------
+
+_BAD_NAMES = [[1], {"x": 1}, None]
+
+
+@pytest.mark.parametrize("bad_name", _BAD_NAMES)
+def test_non_string_name_import_returns_error(bad_name):
+    raw = dict(Program("bad").to_dict(), name=bad_name)
+    m = ScriptManager()
+    m.add_program(Program("keep"))
+    assert m.import_program_json(json.dumps(raw))
+    bundle = {"kind": ScriptManager.EXPORT_KIND_BUNDLE,
+              "programs": [Program("new").to_dict(), raw], "g_vars": {}}
+    for replace in (True, False):
+        assert m.import_all_json(json.dumps(bundle), replace=replace)
+    assert [p.name for p in m.programs] == ["keep"]
+
+
+@pytest.mark.parametrize("bad_name", _BAD_NAMES)
+def test_non_string_name_is_kept_unparsed_and_others_load(bad_name):
+    bad = dict(Program("bad").to_dict(), name=bad_name)
+    m = ScriptManager.from_dict({"programs": [Program("ok").to_dict(), bad]})
+    assert [p.name for p in m.programs] == ["ok"]
+    assert bad in m.to_dict()["programs"]
+
+
 # ---------- scripting-core#10: vocabulary labels ----------
 
 def test_vocab_label_for_buyable_slots():
@@ -278,15 +304,47 @@ def test_save_off_main_thread_is_queued_not_written(engine, monkeypatch):
     writes = []
     queued = []
     monkeypatch.setattr(engine, "_write_save_to_disk",
-                        lambda data: writes.append(threading.current_thread()))
+                        lambda data, generation=None:
+                        writes.append(threading.current_thread()))
     monkeypatch.setattr(engine, "_queue_async_write",
-                        lambda data, on_done=None: queued.append(data))
+                        lambda data, on_done=None, generation=None:
+                        queued.append(data))
     th = threading.Thread(target=engine.save)
     th.start()
     th.join(5)
     assert queued and not writes
     engine.save()  # main thread: synchronous write
     assert writes == [threading.main_thread()]
+
+
+# ---------- review: an older snapshot never overwrites a newer one ----------
+
+def _disk_gold(engine):
+    with open(engine.SAVE_PATH, encoding="utf-8") as f:
+        return json.load(f)["gold"]
+
+
+def test_stale_snapshot_write_is_skipped(loaded_engine):
+    loaded_engine.gold = 111
+    old, old_gen = loaded_engine._snapshot_for_write()
+    loaded_engine.gold = 222
+    new, new_gen = loaded_engine._snapshot_for_write()
+    loaded_engine._write_save_to_disk(new, new_gen)
+    loaded_engine._write_save_to_disk(old, old_gen)  # worker late with S1
+    assert _disk_gold(loaded_engine) == 222
+
+
+def test_coalescing_keeps_newer_pending_snapshot(loaded_engine, monkeypatch):
+    # Park the worker so the pending slot is observable.
+    monkeypatch.setattr(loaded_engine, "_save_async_loop", lambda: None)
+    loaded_engine.gold = 111
+    old, old_gen = loaded_engine._snapshot_for_write()
+    loaded_engine.gold = 222
+    new, new_gen = loaded_engine._snapshot_for_write()
+    loaded_engine._queue_async_write(new, generation=new_gen)
+    loaded_engine._queue_async_write(old, generation=old_gen)
+    data, _cb, gen = loaded_engine._save_async_pending
+    assert (data["gold"], gen) == (222, new_gen)
 
 
 # ---------- scripting-core#7: stale _finish keeps a newer run's slot ----------
