@@ -63,7 +63,7 @@ main.py (тонкий shim)
 
 ### game/screens/ — экраны (каждый = BaseScreen + mixin'ы, дробление ради лимита 10КБ)
 - **arena/** — бой: `battleflowmixin` (старт/тик авто-боя и босса), `effectsmixin` (анимации), `enemypopupmixin`, `healmixin`, `resetmixin` (permadeath-попап).
-- **roster/** — отряд: список/деталь бойца, `hiremixin`, `injuriesmixin`, `perksmixin`+`perkstree`, `skillsmixin`, `equipmentmixin`/`equipmentbuildmixin`, `actionsbuildmixin` (train/bench/dismiss), `classdetailmixin`.
+- **roster/** — отряд: список/деталь бойца, `hiremixin`, `injuriesmixin`, `perksmixin`+`perkstree`, `skillsmixin`, `equipmentbuildmixin`, `actionsbuildmixin` (train/bench/dismiss), `classdetailmixin`.
 - **forge/** — кузница: state-machine `view_state` (`_viewstate`, `VIEW_STATES` в `_screen_imports`), `shopmixin`, `inventorymixin`+`inventorygridmixin` (фильтры/сортировка/power-score), `upgrademixin`, `enchantmixin`, `equipswapmixin`, `equipfighterpopupmixin`, `itemdescmixin`, `navstatemixin` (снапшот для истории), `_scrollmixin`/`_tabsmixin`.
 - **lore/** — лор/ачивки/логи: `statsquestsmixin`, `logsmixin` (лог боёв), `event_logs_mixin`, `diamondsmixin` (алмаз-шоп).
 - **more/** — настройки: `cloudmixin` (Google вход/синк), `iapmixin` (бандлы), `leaderboardmixin`, `helpmixin`.

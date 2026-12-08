@@ -1,7 +1,6 @@
-# Build: 3
+# Build: 4
 """ForgeScreen _InventoryMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
-from ._screen_imports import _batch_fill_grid
 
 
 class _InventoryMixin:
@@ -21,18 +20,16 @@ class _InventoryMixin:
         """
         base = item.get("str", 0) + item.get("agi", 0) + item.get("vit", 0)
         lvl = item.get("upgrade_level", 0)
-        power = base * (1 + lvl * 0.2)
+        power = base * (1 + lvl * UPGRADE_BONUS_PER_LEVEL / 100)
         has_ench = 1 if item.get("enchantment") else 0
         return (has_ench, power)
 
 
-    def _show_shop_preview(self, item):
+    def _show_shop_preview(self, item, keep_scroll=False):
         """Show read-only detail view for a shop item (no sell/equip/improve)."""
         self._enter_detail_mode()
         # view_state set to "shop_preview" by refresh_forge caller
-        sv = self.ids.get("forge_scroll")
-        if sv:
-            sv.scroll_y = 1
+        self._place_detail_scroll(keep_scroll)
         grid = self.ids.get("forge_grid")
         if not grid:
             return
@@ -55,16 +52,5 @@ class _InventoryMixin:
         self.refresh_forge()
 
     def _close_inv_detail(self):
-        self.inv_detail_idx = -1
-        self.eq_detail_fighter = -1
-        self.eq_detail_slot = ""
-        self._enchant_source = None
-        self._enchant_idx = None
-        self._enchant_item = None
-        self._enchant_fighter = None
-        self._inv_grid_key = None
-        self._shard_grid_key = None
-        self._inv_tabs_key = None
-        self._inv_card_cache = {}
-        self._set_view("inventory_list")
+        self._reset_forge_state(keep_inventory=True)
         self.refresh_forge()

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """RosterScreen _HireMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -7,13 +7,13 @@ from ._screen_imports import _m
 class _HireMixin:
     def hire(self):
         engine = App.get_running_app().engine
-        cls_id = getattr(self, '_class_detail_id', None)
+        cls_id = self._class_detail_id
         if cls_id and self.roster_view == "class_detail":
             if engine.gold < engine.hire_cost:
                 App.get_running_app().show_toast(t("not_enough_gold", need=fmt_num(engine.hire_cost - engine.gold)))
                 return
-            engine.hire_gladiator(cls_id)
-            self._class_detail_id = None
+            with engine.state_lock:  # shared with the async script worker
+                engine.hire_gladiator(cls_id)
             self.close_detail()
             return
         if self.roster_view in ("hire", "class_detail"):
@@ -23,11 +23,11 @@ class _HireMixin:
         self._show_hire_view()
 
     def _show_hire_view(self):
+        self._reset_subviews()
         grid = self.ids.get("detail_grid")
         if not grid:
             return
         _safe_clear(grid)
-        self._class_detail_id = None
 
         grid.add_widget(AutoShrinkLabel(
             text=t("choose_class"), font_size="10sp",
@@ -47,6 +47,5 @@ class _HireMixin:
             grid.add_widget(card)
 
     def _back_to_hire(self):
-        self._class_detail_id = None
         self.roster_view = "hire"
         self._show_hire_view()

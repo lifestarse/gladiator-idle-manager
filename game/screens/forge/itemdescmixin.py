@@ -1,7 +1,6 @@
-# Build: 6
+# Build: 7
 """_ItemDescMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
-from ._screen_imports import _m
 
 
 class _ItemDescMixin:
@@ -15,6 +14,43 @@ class _ItemDescMixin:
             if it is item:
                 return i
         return -1
+
+    @staticmethod
+    def _resolve_fighter_idx(engine, fighter):
+        """Current roster index of `fighter` by identity, or -1 if gone."""
+        for i, f in enumerate(engine.fighters):
+            if f is fighter:
+                return i
+        return -1
+
+    def _resolve_inv_detail_idx(self, engine):
+        """Fresh index of the item the inventory detail is about.
+
+        Falls back to the stored index only when no identity is known yet
+        (a legacy open_item_detail(inv_idx) entry); _show_inv_detail then
+        records the identity for every later refresh.
+        """
+        if self._inv_detail_item is None:
+            return self.inv_detail_idx
+        return self._resolve_inv_idx(engine, self._inv_detail_item)
+
+    def _resolve_equipped_detail(self, engine):
+        """(fighter_idx, item) the equipped detail is about, or (-1, None).
+
+        The owner's identity wins over eq_detail_fighter: a dismissal while
+        the user was away shifts indexes, and a bare index would then show
+        (or crash on) somebody else's slot.
+        """
+        if self._eq_detail_owner is not None:
+            fighter_idx = self._resolve_fighter_idx(engine, self._eq_detail_owner)
+        else:
+            fighter_idx = self.eq_detail_fighter
+        if not 0 <= fighter_idx < len(engine.fighters):
+            return -1, None
+        item = engine.fighters[fighter_idx].equipment.get(self.eq_detail_slot)
+        if not item:
+            return -1, None
+        return fighter_idx, item
 
     @staticmethod
     def _build_item_passive_card(item):
@@ -116,27 +152,31 @@ class _ItemDescMixin:
                 f"[{t('rarity_' + rarity + '_upper')}] "
                 f"{t('item_max_upgrade', n=max_upg)}")
 
-    def _show_inv_detail(self, inv_idx):
+    def _show_inv_detail(self, inv_idx, keep_scroll=False):
         """Show detail view for a single inventory item."""
         self._enter_detail_mode()
+        engine = App.get_running_app().engine
+        if not 0 <= inv_idx < len(engine.inventory):
+            self.inv_detail_idx = -1
+            self._inv_detail_item = None
+            self._set_view("inventory_list")
+            self._refresh_inventory_grid()
+            return
+        item = engine.inventory[inv_idx]
+        # The two detail payloads are exclusive: _detail_parent_view (Back
+        # from upgrade/enchant) decides by which one is set.
+        self.eq_detail_fighter = -1
+        self.eq_detail_slot = ""
+        self._eq_detail_owner = None
         self.inv_detail_idx = inv_idx
+        self._inv_detail_item = item
         self._set_view("inventory_detail")
-        sv = self.ids.get("forge_scroll")
-        if sv:
-            sv.scroll_y = 1
+        self._place_detail_scroll(keep_scroll)
         grid = self.ids.get("forge_grid")
         if not grid:
             return
         _safe_clear(grid)
-        engine = App.get_running_app().engine
 
-        if inv_idx < 0 or inv_idx >= len(engine.inventory):
-            self.inv_detail_idx = -1
-            self._set_view("inventory_list")
-            self._refresh_inventory_grid()
-            return
-
-        item = engine.inventory[inv_idx]
         slot = item.get("slot", "?")
         slot_def = SLOTS.get(slot)
         sub = self._item_slot_subtitle(item)
@@ -163,12 +203,16 @@ class _ItemDescMixin:
             icon_source="sprites/icons/ic_gold.png",
         )
         def _sell(*a, it=item):
-            idx = self._resolve_inv_idx(engine, it)
+            # Resolve + sell as one step against the async script worker,
+            # which can move the inventory between the two.
+            with engine.state_lock:
+                idx = self._resolve_inv_idx(engine, it)
+                if idx >= 0:
+                    engine.sell_inventory_item(idx)
             if idx < 0:
                 App.get_running_app().show_toast(t("item_not_found"))
-            else:
-                engine.sell_inventory_item(idx)
             self.inv_detail_idx = -1
+            self._inv_detail_item = None
             self._set_view("inventory_list")
             self.refresh_forge()
         sell_btn.bind(on_press=_sell)
@@ -178,7 +222,7 @@ class _ItemDescMixin:
             text=t("equip_btn"), font_size=11,
             btn_color=ACCENT_GREEN, text_color=BG_DARK,
         )
-        equip_btn.bind(on_press=lambda *a: self._show_equip_fighter_popup(inv_idx, item))
+        equip_btn.bind(on_press=lambda *a: self._show_equip_fighter_popup(item))
         action_row.add_widget(equip_btn)
         grid.add_widget(action_row)
 
@@ -189,7 +233,7 @@ class _ItemDescMixin:
                 btn_color=ACCENT_BLUE, text_color=TEXT_PRIMARY,
                 size_hint_y=None, height=dp(46),
             )
-            improve_btn.bind(on_press=lambda *a: self._show_item_upgrade("inv", inv_idx, item, None))
+            improve_btn.bind(on_press=lambda *a: self._show_item_upgrade(item))
             grid.add_widget(improve_btn)
 
         # Enchant button (per slot registry)
@@ -199,6 +243,6 @@ class _ItemDescMixin:
                 btn_color=ACCENT_PURPLE, text_color=TEXT_PRIMARY,
                 size_hint_y=None, height=dp(46),
             )
-            enchant_btn.bind(on_press=lambda *a: self._show_enchant_view("inv", inv_idx, item, None))
+            enchant_btn.bind(on_press=lambda *a: self._show_enchant_view(item))
             grid.add_widget(enchant_btn)
 

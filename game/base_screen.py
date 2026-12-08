@@ -1,4 +1,4 @@
-# Build: 9
+# Build: 10
 """BaseScreen — unified base class for all game screens."""
 
 from kivy.uix.screenmanager import Screen
@@ -19,8 +19,16 @@ class BaseScreen(Screen):
     gold_text = StringProperty("0")
     diamond_text = StringProperty("0")
 
-    def _update_top_bar(self):
-        self._invalidate_all_caches()
+    def _update_top_bar(self, invalidate_caches=True):
+        """Refresh the gold/diamond readouts.
+
+        invalidate_caches=False is for a screen whose _*_key caches are
+        complete (they cover everything the cached widgets show): wiping them
+        here, on every tick, would make each `_needs_rebuild` check after it
+        report a change and rebuild unconditionally.
+        """
+        if invalidate_caches:
+            self._invalidate_all_caches()
         engine = App.get_running_app().engine
         self.gold_text = fmt_num(engine.gold)
         self.diamond_text = fmt_num(engine.diamonds)

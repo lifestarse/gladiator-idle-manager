@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """RosterScreen _InjuriesMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 
@@ -11,6 +11,7 @@ class _InjuriesMixin:
         if fighter_idx >= len(engine.fighters):
             return
         f = engine.fighters[fighter_idx]
+        self._reset_subviews()
         self.detail_index = fighter_idx
         self._injuries_list_idx = fighter_idx
         self.roster_view = "detail"
@@ -46,7 +47,8 @@ class _InjuriesMixin:
                 icon_source="sprites/icons/ic_gold.png",
             )
             def _heal_all(inst, fi=fighter_idx):
-                result = engine.heal_fighter_all_injuries(fi)
+                with engine.state_lock:  # shared with the async script worker
+                    result = engine.heal_fighter_all_injuries(fi)
                 if result.ok:
                     App.get_running_app().show_toast(result.message)
                     if engine.fighters[fi].injury_count > 0:
@@ -106,7 +108,8 @@ class _InjuriesMixin:
                     icon_source="sprites/icons/ic_gold.png",
                 )
                 def _heal_one(inst, idx=fighter_idx, ii=i_idx):
-                    result = engine.heal_fighter_injury(idx, ii)
+                    with engine.state_lock:  # shared with the async script worker
+                        result = engine.heal_fighter_injury(idx, ii)
                     if result.ok:
                         App.get_running_app().show_toast(result.message)
                         if engine.fighters[idx].injury_count > 0:
@@ -208,7 +211,7 @@ class _InjuriesMixin:
             ))
 
     def _back_from_injury(self):
-        idx = getattr(self, '_injury_detail', (None, -1))[1]
+        idx = self._injury_detail[1] if self._injury_detail else -1
         self._injury_detail = None
         if idx >= 0:
             self._show_injuries_view(idx)
@@ -217,7 +220,8 @@ class _InjuriesMixin:
 
     def heal_all_injuries(self):
         app = App.get_running_app()
-        result = app.engine.heal_all_injuries()
+        with app.engine.state_lock:  # shared with the async script worker
+            result = app.engine.heal_all_injuries()
         if not result.ok and result.message:
             app.show_toast(result.message)
         self.refresh_roster()

@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """models._helpers — Result namedtuple, fmt_num, rarity maps, boss name gen."""
 from ._imports import *  # noqa: F401,F403
 from ._scaling import DifficultyScaler
@@ -159,6 +159,19 @@ def get_upgrade_tier(target_level):
 def item_display_name(item_dict):
     """Format item name only (upgrade & enchantment shown separately in UI)."""
     return item_dict.get("name", "?")
+
+
+def shard_display_name(tier):
+    """Localized name of a shard tier.
+
+    The one lookup for it: shard_tier_<N>_name, then the generic
+    shard_name_fallback. A second key family used to name the same resource
+    differently on some screens (de/es).
+    """
+    from game.localization import t
+    key = f"shard_tier_{tier}_name"
+    name = t(key)
+    return name if name != key else t("shard_name_fallback", tier=tier)
 
 
 def calc_item_stats(item):
