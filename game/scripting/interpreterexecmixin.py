@@ -1,10 +1,15 @@
-# Build: 2
+# Build: 3
 """Interpreter statement executors (`_exec_*`) — one method per Statement node."""
 from __future__ import annotations
 
 from . import ast_nodes as ast
 from .builtins import BUILTIN_ACTIONS
 from .errors import ScriptError, BreakSignal, ContinueSignal
+
+# What a global may hold. g_vars is written into the save as JSON, so a
+# value outside these (a Fighter from `set global best = f`) made every
+# later save() fail with TypeError — silently losing all progress.
+GLOBAL_VALUE_TYPES = (bool, int, float, str, type(None))
 
 
 class _InterpreterExecMixin:
@@ -70,16 +75,21 @@ class _InterpreterExecMixin:
         if node.target_kind == "local":
             self.locals[node.name] = value  # interpreter-private, no lock
         elif node.target_kind == "global":
+            if not isinstance(value, GLOBAL_VALUE_TYPES):
+                raise ScriptError(
+                    f"global {node.name!r} can only hold a number, text or "
+                    f"true/false, not {type(value).__name__}")
             with self._state_lock:
                 self.g_vars[node.name] = value
         elif node.target_kind == "fighter_field":
             fighter = self._eval(node.fighter)
             if fighter is None:
                 return
-            if node.name not in ast.WRITABLE_FIGHTER_FIELDS:
+            coerce = ast.WRITABLE_FIGHTER_FIELDS.get(node.name)
+            if coerce is None:
                 raise ScriptError(f"fighter field {node.name!r} is not writable")
             with self._state_lock:
-                setattr(fighter, node.name, value)
+                setattr(fighter, node.name, coerce(value))
         else:
             raise ScriptError(f"unknown assign target: {node.target_kind!r}")
 

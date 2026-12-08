@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """AST nodes for the squad scripting mini-language.
 
 All nodes are dataclasses that round-trip via `node_to_dict` / `node_from_dict`.
@@ -23,7 +23,7 @@ Constraints (validated at construction or load):
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 
 # ---------- enums / constants ----------
@@ -39,7 +39,10 @@ BIN_OPS = {"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "and", "or
 UNARY_OPS = {"not", "-"}
 ITERABLE_SOURCES = ("fighters", "active", "benched", "available", "exhausted")
 ASSIGN_TARGETS = ("local", "global", "fighter_field")
-WRITABLE_FIGHTER_FIELDS = {"is_active"}  # narrow whitelist; everything else read-only
+# Narrow whitelist of script-writable fighter fields (everything else is
+# read-only), each mapped to the coercion applied to the assigned value: the
+# field lands in the save as-is, so `f.is_active = f` must not store a Fighter.
+WRITABLE_FIGHTER_FIELDS: dict[str, Callable[[Any], Any]] = {"is_active": bool}
 GLOBAL_VAR_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
 
 

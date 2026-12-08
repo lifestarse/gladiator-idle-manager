@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """End-to-end action tests against a real GameEngine.
 
 The existing ``test_scripting_interp.py`` exercises actions against minimal
@@ -121,12 +121,14 @@ def test_hire_calls_hire_gladiator_with_class(live_engine):
 
 
 def test_hire_rejects_unknown_class(live_engine):
-    rec = _install_spy(live_engine, "hire_gladiator")
+    """An unknown class must be refused before any gold moves (Fighter()
+    raises KeyError on it, which used to happen after the gold was taken)."""
+    live_engine.gold = 10 ** 9
+    gold = live_engine.gold
+    n = len(live_engine.fighters)
     _run(live_engine, "hire", [Const("not_a_real_class")])
-    assert rec["count"] == 0, (
-        "hire() called engine.hire_gladiator with an unknown class — the "
-        "_VALID_CLASSES whitelist in builtins should have rejected it"
-    )
+    assert live_engine.gold == gold
+    assert len(live_engine.fighters) == n
 
 
 def test_train_to_calls_upgrade_until_level(live_engine):
@@ -179,11 +181,15 @@ def test_equip_best_picks_highest_scored(live_engine):
     from game.scripting.builtins import BUILTIN_ACTIONS
     # Stock the inventory with two weapons of different score
     live_engine.inventory = [
-        {"id": "w_cheap",  "slot": "weapon", "cost": 100,  "upgrade_level": 0},
-        {"id": "w_strong", "slot": "weapon", "cost": 1000, "upgrade_level": 3},
-        {"id": "a_other",  "slot": "armor",  "cost": 5000, "upgrade_level": 5},
+        {"id": "w_cheap",  "slot": "weapon", "cost": 100,  "upgrade_level": 0,
+         "str": 1},
+        {"id": "w_strong", "slot": "weapon", "cost": 1000, "upgrade_level": 3,
+         "str": 10_000},
+        {"id": "a_other",  "slot": "armor",  "cost": 5000, "upgrade_level": 5,
+         "vit": 99_999},
     ]
     f = live_engine.fighters[0]
+    f.equipment["weapon"] = None
     BUILTIN_ACTIONS["equip_best"]["fn"](live_engine, f, "weapon")
     assert rec["count"] == 1
     fighter_idx, inv_idx = rec["args"][0]

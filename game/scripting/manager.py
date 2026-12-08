@@ -1,4 +1,4 @@
-# Build: 9
+# Build: 10
 """ScriptManager — owns the program list, persistent globals, trigger dispatch.
 
 Responsibilities:
@@ -22,10 +22,7 @@ from typing import Any
 from .ast_nodes import Program
 from .managerrunmixin import _ManagerRunMixin, RunStats  # noqa: F401
 from .managerasyncmixin import _ManagerAsyncMixin
-from .managerpersistmixin import (  # noqa: F401
-    _ManagerPersistMixin, _SEEDED_FLAG,
-    _example_bench_tired, _example_activate_ready,
-)
+from .managerpersistmixin import _ManagerPersistMixin, _SEEDED_FLAG  # noqa: F401
 
 
 # Marker word placed in the parenthesised suffix of a duplicated program's
@@ -52,6 +49,10 @@ class ScriptManager(_ManagerRunMixin, _ManagerAsyncMixin, _ManagerPersistMixin):
         self._async_thread: threading.Thread | None = None
         self._async_running_name: str | None = None
         self._cancel_flag = threading.Event()
+        # Raw program dicts from the save that this build could not parse
+        # (e.g. written by a newer build). Not shown or run; to_dict writes
+        # them back so they survive until a build that understands them.
+        self._unparsed_programs: list[dict] = []
 
     # ---------- naming ----------
 

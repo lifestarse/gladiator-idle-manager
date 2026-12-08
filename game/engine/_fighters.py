@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _FightersMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -27,7 +27,15 @@ class _FightersMixin:
         return DifficultyScaler.hire_cost(alive_count)
 
     def hire_gladiator(self, fighter_class="mercenary"):
-        """Hire a new fighter of given class."""
+        """Hire a new fighter of given class.
+
+        The class must exist in the loaded data (data/fighter_classes.json →
+        FIGHTER_CLASSES); checked before any gold moves, since Fighter()
+        raises KeyError on an unknown class. This is the one class check —
+        scripts' hire() passes the id straight through.
+        """
+        if fighter_class not in _m.FIGHTER_CLASSES:
+            return Result(False, "", "invalid")
         cost = self.hire_cost
         if self.gold >= cost:
             self.gold -= cost
@@ -37,6 +45,24 @@ class _FightersMixin:
             self._mark_dirty()
             return Result(True, t("recruited_msg", name=f.name, cls=f.class_name))
         return Result(False, t("need_gold", cost=fmt_num(cost)), "not_enough_gold")
+
+    def rest_fighter(self, fighter):
+        """Scripted rest (the ``rest`` action): one skipped battle's worth
+        of recovery (Fighter.apply_battle_skipped — fatigue/stamina and
+        injury heal progress), at most once per fighter per arena battle.
+
+        The cap is what makes it "one skipped battle worth": uncapped, a
+        script loop could refill the whole roster and auto-heal every
+        temporary injury instantly — bypassing paid healing — any number of
+        times. The set is cleared in _emit_battle_end.
+
+        Returns True if the rest was applied, False if already used.
+        """
+        if fighter in self._rested_since_battle:
+            return False
+        self._rested_since_battle.add(fighter)
+        fighter.apply_battle_skipped()
+        return True
 
     def upgrade_gladiator(self, index):
         if not (0 <= index < len(self.fighters)):

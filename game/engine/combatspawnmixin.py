@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _CombatSpawnMixin — enemy staging: spawn, boss, arena preview."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -23,6 +23,21 @@ class _CombatSpawnMixin:
         self.preview_enemies = enemies
         self.current_enemy = enemies[0] if enemies else None
 
+    def has_staged_boss(self):
+        """True iff a LIVE boss is staged as the next opponent.
+
+        A staged boss owns the arena preview, so the common-preview re-roll
+        paths (refresh_arena_preview, stop_auto_battle, scripted battles)
+        must leave it alone. A boss that was already beaten does not count:
+        after a victory outside the arena screen (scripted battle_skip) the
+        dead boss stays in current_enemy, and treating it as staged made
+        every later auto-battle fight that corpse — instant boss "victory",
+        arena_tier + 1 and bosses_killed + 1 per call.
+        """
+        cur = self.current_enemy
+        return (cur is not None and getattr(cur, 'is_boss', False)
+                and cur.hp > 0)
+
     def refresh_arena_preview(self):
         """Re-roll the common-arena enemy preview to match available fighter count.
 
@@ -33,7 +48,7 @@ class _CombatSpawnMixin:
         """
         if getattr(self, 'battle_active', False):
             return
-        if self.current_enemy is not None and getattr(self.current_enemy, 'is_boss', False):
+        if self.has_staged_boss():
             return
         if self._revenge_common or self._revenge_boss:
             return

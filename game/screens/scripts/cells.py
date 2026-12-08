@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Inline-editable cells for the Scratch-style script editor.
 
 The whole point of this module is to KILL the popup chain. Before, editing a
@@ -970,15 +970,7 @@ class BlockCard(BoxLayout):
                 )
                 if cur_val not in vocab:
                     cur_val = vocab[0]
-                # Build label map dynamically. BUYABLE_SLOT_OPTIONS is a
-                # subset of SLOT_OPTIONS and shares the same labels — we
-                # treat both as "use SLOT_LABELS".
-                if vocab is L.SLOT_OPTIONS or vocab is L.BUYABLE_SLOT_OPTIONS:
-                    lmap = L.SLOT_LABELS
-                elif vocab is L.CLASS_OPTIONS:
-                    lmap = L.CLASS_LABELS
-                else:
-                    lmap = {v: v for v in vocab}
+                lmap = L.vocab_label_map(vocab)
                 self.add_widget(EnumPicker(
                     options=vocab, label_map=lmap, current=cur_val,
                     on_pick=lambda v, idx=i: self._set_action_arg_const(n, idx, v),

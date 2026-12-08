@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Tests for the buy_item / equip_best / forge_upgrade actions and
 the new equipment / inventory fields. Uses a stub engine to stay
 independent of the heavy GameEngine."""
@@ -122,18 +122,23 @@ def test_buy_item_invalid_slot_no_op():
 
 # ---------- equip_best ----------
 
-def test_equip_best_picks_highest_cost_then_upgrade_level():
+def test_equip_best_picks_highest_power_score():
+    """"Best" is item_power_score (stats x upgrade multiplier), not cost."""
     f = FakeFighter("a")
     e = FakeEngine(
         fighters=[f],
         inventory=[
-            {"id": "w_low",  "slot": "weapon", "cost": 100, "upgrade_level": 5,
-             "name": "stick"},
+            # 5 * (1 + 5*0.2) = 10
+            {"id": "w_low",  "slot": "weapon", "cost": 900, "upgrade_level": 5,
+             "str": 5, "name": "stick"},
+            # 8 * 1.0 = 8
             {"id": "w_mid",  "slot": "weapon", "cost": 250, "upgrade_level": 0,
-             "name": "sword"},
+             "str": 8, "name": "sword"},
+            # 8 * 1.6 = 12.8
             {"id": "w_high", "slot": "weapon", "cost": 250, "upgrade_level": 3,
-             "name": "edge"},
-            {"id": "a_any",  "slot": "armor",  "cost": 999, "name": "plate"},
+             "str": 8, "name": "edge"},
+            {"id": "a_any",  "slot": "armor",  "cost": 999, "vit": 50,
+             "name": "plate"},
         ],
     )
     _run([ForEach("f", "fighters", body=[
@@ -144,6 +149,38 @@ def test_equip_best_picks_highest_cost_then_upgrade_level():
     assert "armor" not in f.equipment
     # Inventory shrank by 1 weapon.
     assert sum(1 for it in e.inventory if it["slot"] == "weapon") == 2
+
+
+def test_equip_best_keeps_better_worn_item_and_does_not_ping_pong():
+    """A worn item that beats every spare stays on: the old code always
+    equipped the best SPARE, so each call swapped a better worn weapon for a
+    worse one and the next call swapped it back."""
+    f = FakeFighter("a")
+    strong = {"id": "w_strong", "slot": "weapon", "str": 20, "name": "trident"}
+    weak = {"id": "w_weak", "slot": "weapon", "str": 2, "name": "hatchet"}
+    f.equipment["weapon"] = dict(strong)
+    e = FakeEngine(fighters=[f], inventory=[dict(weak)])
+    prog = [ForEach("f", "fighters", body=[
+        Action("equip_best", [LocalVar("f"), Const("weapon")])
+    ])]
+    for _ in range(3):
+        _run(prog, e)
+        assert f.equipment["weapon"]["id"] == "w_strong"
+        assert [it["id"] for it in e.inventory] == ["w_weak"]
+
+
+def test_equip_best_upgrades_over_weaker_worn_item():
+    f = FakeFighter("a")
+    f.equipment["weapon"] = {"id": "w_weak", "slot": "weapon", "str": 2,
+                             "name": "hatchet"}
+    e = FakeEngine(fighters=[f], inventory=[
+        {"id": "w_strong", "slot": "weapon", "str": 20, "name": "trident"},
+    ])
+    _run([ForEach("f", "fighters", body=[
+        Action("equip_best", [LocalVar("f"), Const("weapon")])
+    ])], e)
+    assert f.equipment["weapon"]["id"] == "w_strong"
+    assert [it["id"] for it in e.inventory] == ["w_weak"]
 
 
 def test_equip_best_no_op_during_battle():

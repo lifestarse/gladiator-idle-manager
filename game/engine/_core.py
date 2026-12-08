@@ -1,4 +1,4 @@
-# Build: 18
+# Build: 19
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;
@@ -6,6 +6,7 @@ this module keeps __init__ so the full engine state inventory stays in one
 place.
 """
 import threading
+import weakref
 
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -52,6 +53,11 @@ class GameEngine(
         # the automated high-frequency mutators are the race surface that
         # matters.
         self.state_lock = threading.RLock()
+        # Serializes the save-file write itself (tmp → fsync → .bak → replace).
+        # Sync save() on the main thread and the save_async worker both write
+        # the same "<save>.tmp"; unserialized, two writers interleave into
+        # one file and os.replace publishes the mix.
+        self._save_write_lock = threading.Lock()
 
         # --- Load data from JSON files ---
         data_loader.load_all()
@@ -148,6 +154,10 @@ class GameEngine(
 
         # Battle-end subscribers: callables(result, participants, skipped)
         self._battle_end_subscribers: list = []
+
+        # Fighters that took their scripted rest since the last battle ended
+        # (see rest_fighter). Weak: a fired / dead fighter must not linger.
+        self._rested_since_battle = weakref.WeakSet()
 
         # Battle manager
         self.battle_mgr = BattleManager(self)

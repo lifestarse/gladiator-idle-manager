@@ -1,11 +1,12 @@
-# Build: 7
+# Build: 8
 """Registries of read-only fields and side-effect actions exposed to scripts.
 
 All callables receive the live engine for side effects. They MUST be:
 - Idempotent (re-applying yields no change after the first effect).
 - No-op when preconditions fail (e.g. start_arena_battle while battle_active).
-- Robust to optional engine APIs (use getattr with sensible fallbacks) so
-  this module does not hard-couple to PR1/PR2 not-yet-merged code.
+- Tolerant of minimal stub engines: each engine method is looked up with
+  getattr + callable() under its one real name (tests/test_scripting_actions_e2e
+  pins those names against a real GameEngine), so a stub lacking it no-ops.
 
 Do NOT catch exceptions around the engine calls below. `_exec_Action` already
 wraps every action and re-raises as ScriptError naming the action; ScriptManager
@@ -20,7 +21,9 @@ from __future__ import annotations
 import time
 from typing import Callable, Any
 
+import game.models as _m
 from game.constants import EVENT_LOG_MAX
+from game.slots import EQUIPMENT_SLOTS
 from .ast_nodes import Const
 
 # Event-log "type" for lines a player's own script emits. Named so the
@@ -190,22 +193,23 @@ def _bench(engine, fighter):
 def _rest(engine, fighter):
     """Apply one "skipped battle" worth of recovery to the fighter.
 
-    Maps to Fighter.apply_battle_skipped(), the same routine the engine
-    runs every battle for fighters that didn't participate (benched, on
-    expedition, etc.). Calling it from a script lets long-running farm
-    programs work even with a single fighter — without it, scripted
+    Routes through engine.rest_fighter(), which runs the routine the engine
+    applies every battle to fighters that didn't participate
+    (Fighter.apply_battle_skipped) — at most once per fighter per arena
+    battle, so a script loop can't turn it into an instant, unlimited
+    refill + injury heal. Calling it from a script lets long-running
+    farm programs work even with a single fighter — without it, scripted
     battles drain stamina to 0 in ~10 fights, then push fatigue to 100
     in ~10 more, at which point ``available`` flips to False and the
     farm silently no-ops until the player notices.
 
-    Idempotent at the resource ceiling: when stamina is already full
-    and fatigue is already 0, apply_battle_skipped is a no-op.
+    Idempotent: a second rest before the next battle ends is a no-op.
     """
     if fighter is None:
         return
-    fn = getattr(fighter, "apply_battle_skipped", None)
+    fn = getattr(engine, "rest_fighter", None)
     if callable(fn):
-        fn()
+        fn(fighter)
 
 
 def _activate(engine, fighter):
@@ -261,8 +265,8 @@ def _start_arena_battle(engine):
 
     Three steps required to make scripted farming actually produce gold:
 
-    1. ``engine._spawn_enemy()`` — REQUIRED. ``start_auto_battle`` reads
-       ``engine.preview_enemies`` directly. In the UI flow,
+    1. ``engine.refresh_arena_preview()`` — REQUIRED. ``start_auto_battle``
+       reads ``engine.preview_enemies`` directly. In the UI flow,
        ``ArenaScreen._check_battle_end()`` re-spawns the preview after
        every victory; scripts run outside that callback, so without an
        explicit respawn the second scripted battle reuses the previous
@@ -271,13 +275,17 @@ def _start_arena_battle(engine):
        with ``gold_earned=0`` and no ``battle_destroyed`` events. That's
        why a player saw "VICTORY! +0g, 1 turn" 100 battles in a row.
 
-       Guarded by the same conditions ``refresh_arena_preview`` uses, so
-       we don't blow away a staged boss or revenge enemies that own
-       their preview.
+       refresh_arena_preview keeps a LIVE staged boss and queued revenge
+       enemies (they own their preview) and re-rolls everything else —
+       including a boss that was already beaten, which would otherwise be
+       "fought" again as an instant boss victory on every call.
 
-    2. ``engine.start_auto_battle()`` puts the new battle into STARTING.
-    3. ``engine.battle_skip()`` resolves it synchronously — there's no UI
-       Clock when the script runs from the Scripts screen.
+    2. ``engine.start_auto_battle()`` puts the new battle into STARTING —
+       unless nobody is available: then it starts nothing and we stop,
+       since the previous battle's VICTORY/DEFEAT is still in battle_mgr
+       and resolving "it" again would re-pay XP / kills / battle_log.
+    3. ``engine.battle_skip()`` resolves the battle synchronously — there's
+       no UI Clock when the script runs from the Scripts screen.
 
     The re-entrancy guard in ``_on_battle_end_scripts`` prevents recursive
     script firing when a farm-style program would otherwise restart the
@@ -289,24 +297,21 @@ def _start_arena_battle(engine):
     if not callable(start):
         return
 
-    # Respawn preview if we're not in a stage-owned state (boss / revenge).
-    cur = getattr(engine, "current_enemy", None)
-    is_boss_staged = cur is not None and getattr(cur, "is_boss", False)
-    has_revenge = bool(getattr(engine, "_revenge_common", None)
-                       or getattr(engine, "_revenge_boss", None))
-    if not is_boss_staged and not has_revenge:
-        spawn = getattr(engine, "_spawn_enemy", None)
-        if callable(spawn):
-            spawn()
+    refresh = getattr(engine, "refresh_arena_preview", None)
+    if callable(refresh):
+        refresh()
 
     start()
+    if not getattr(engine, "battle_active", False):
+        # No available fighters: start_auto_battle only returned a message.
+        return
     skip = getattr(engine, "battle_skip", None)
     if callable(skip):
         skip()
 
 
 def _stop_arena_battle(engine):
-    fn = getattr(engine, "stop_auto_battle", None) or getattr(engine, "stop_battle", None)
+    fn = getattr(engine, "stop_auto_battle", None)
     if callable(fn):
         fn()
 
@@ -360,11 +365,9 @@ def _start_expedition(engine, tier):
 
 
 def _stop_expedition(engine):
-    """No-op: engine has no public cancel_expedition API. Kept callable so
-    scripts referencing the action don't crash; ACTION_META marks it as
-    unavailable so the UI flags it for the user.
-    """
-    fn = getattr(engine, "stop_expedition", None) or getattr(engine, "cancel_expedition", None)
+    """Cancel ALL running expeditions via engine.stop_expedition (the
+    fighters come home without a reward)."""
+    fn = getattr(engine, "stop_expedition", None)
     if callable(fn):
         fn()
 
@@ -372,7 +375,7 @@ def _stop_expedition(engine):
 def _spawn_boss(engine):
     if getattr(engine, "battle_active", False):
         return
-    fn = getattr(engine, "spawn_boss_enemy", None) or getattr(engine, "spawn_boss", None)
+    fn = getattr(engine, "spawn_boss_enemy", None)
     if callable(fn):
         fn()
 
@@ -403,7 +406,8 @@ def _log(engine, message):
 
 # ---------- forge / inventory side-effects ----------
 
-_VALID_SLOTS = ("weapon", "armor", "accessory", "relic")
+# The slot registry (game/slots.py) is the one source of slot ids.
+_VALID_SLOTS = tuple(EQUIPMENT_SLOTS)
 
 
 def _find_fighter_idx(engine, fighter):
@@ -471,10 +475,17 @@ def _buy_best(engine, slot):
 
 
 def _equip_best(engine, fighter, slot):
-    """Equip best inventory item of `slot` onto fighter (battle-blocked).
+    """Equip the best inventory item of `slot` onto fighter (battle-blocked)
+    — only if it beats what the fighter already wears there.
 
-    Heuristic: highest (cost, upgrade_level) wins. No-op if no candidate,
-    fighter not in roster, battle in progress, or engine API absent.
+    "Best" is game.models.item_power_score, the same ranking the forge's
+    best/worst sort uses. Comparing against the equipped item matters:
+    equip_from_inventory puts the old item back into the inventory, so
+    without it every call swapped a better worn item for a worse spare and
+    the next call swapped them back (plus a save per swap).
+
+    No-op if no strictly better candidate, fighter not in roster, battle in
+    progress, or engine API absent.
     """
     if fighter is None or slot not in _VALID_SLOTS:
         return
@@ -484,13 +495,15 @@ def _equip_best(engine, fighter, slot):
     if fidx < 0:
         return
     inv = getattr(engine, "inventory", None) or []
+    eq = getattr(fighter, "equipment", None)
+    worn = eq.get(slot) if isinstance(eq, dict) else None
     best_idx = -1
-    best_score = (-1, -1)
+    best_score = _m.item_power_score(worn) if isinstance(worn, dict) else None
     for idx, it in enumerate(inv):
         if not isinstance(it, dict) or it.get("slot") != slot:
             continue
-        score = (it.get("cost", 0), it.get("upgrade_level", 0))
-        if score > best_score:
+        score = _m.item_power_score(it)
+        if best_score is None or score > best_score:
             best_score = score
             best_idx = idx
     if best_idx < 0:
@@ -502,8 +515,6 @@ def _equip_best(engine, fighter, slot):
 
 # ---------- fighter management actions ----------
 
-_VALID_CLASSES = ("mercenary", "assassin", "tank", "berserker", "retiarius", "medicus")
-
 # Defensive cap on train_to: a runaway state (e.g. infinite gold + buggy
 # upgrade_gladiator that never increments level) must not deadlock the
 # script. Real cost growth puts even infinite gold well below this in
@@ -514,9 +525,11 @@ _TRAIN_TO_HARD_CAP = 200
 def _hire(engine, class_id):
     """Hire a fighter of `class_id`. Engine handles cost / log / save.
 
-    No-op when class invalid, gold insufficient, or engine API absent.
+    No-op when class_id isn't a string or the engine API is absent; the
+    engine rejects classes data/fighter_classes.json doesn't define and
+    insufficient gold.
     """
-    if not isinstance(class_id, str) or class_id not in _VALID_CLASSES:
+    if not isinstance(class_id, str):
         return
     fn = getattr(engine, "hire_gladiator", None)
     if not callable(fn):
