@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Regression gate for the ui_helpers audit fixes (2026-12).
 
 Each test pins one defect that shipped:
@@ -10,8 +10,11 @@ Each test pins one defect that shipped:
   ``grid.setter('height')`` partial on every rebuild, so unbind never matched
   and observers piled up on long-lived grids;
 * _batch_fill_grid wiped the cache key its caller had just stored, so the
-  diamond shop and hunts grids rebuilt on every refresh;
-* two hits in one frame left an HP bar's track stuck in the flash colour;
+  diamond shop and hunts grids rebuilt on every refresh — and LoreScreen's
+  per-tick top-bar update wiped the shop key again before it could hit;
+* once those caches hit, a language switch left them on the old language;
+* two hits in one frame left an HP bar's track stuck in the flash colour, and
+  a flash ended by MinimalBar's own value animation never restored it;
 * the indeterminate progress sweep ran 1.5 track widths past its track;
 * the language picker let a late download override the player's later choice
   and refused an installed-but-outdated pack offline;
@@ -26,13 +29,13 @@ import time
 import pytest
 from kivy.clock import Clock
 from kivy.event import EventDispatcher
-from kivy.properties import ListProperty, StringProperty
+from kivy.properties import ListProperty, NumericProperty, StringProperty
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.widget import Widget
 from kivy.weakmethod import WeakMethod
 
-from game.widgets import ScrollSafeButtonMixin
+from game.widgets import MinimalBar, ScrollSafeButtonMixin
 from game.ui_helpers import _layouts
 from game.ui_helpers import _combat_animations
 from game.ui_helpers import _language_picker as lp
@@ -176,14 +179,74 @@ def test_batch_fill_keeps_the_callers_cache_key():
     assert _layouts._needs_rebuild(grid, '_dshop_key', key,
                                    require_children=True)
     _layouts._batch_fill_grid(grid, [Widget()], keep_key='_dshop_key')
-    assert grid._dshop_key == key
     assert grid._other_key is None, "other producers' keys must be wiped"
     assert not _layouts._needs_rebuild(grid, '_dshop_key', key,
                                        require_children=True)
 
 
+def test_cache_key_follows_the_language(monkeypatch):
+    grid = GridLayout(cols=1)
+    grid.add_widget(Widget())
+    key = ("hunts", 1)
+    monkeypatch.setattr(_layouts, "get_language", lambda: "en")
+    _layouts._needs_rebuild(grid, '_exp_hunts_key', key, require_children=True)
+    assert not _layouts._needs_rebuild(grid, '_exp_hunts_key', key,
+                                       require_children=True)
+    monkeypatch.setattr(_layouts, "get_language", lambda: "ru")
+    assert _layouts._needs_rebuild(grid, '_exp_hunts_key', key,
+                                   require_children=True)
+
+
+class _FakeApp:
+    def __init__(self, engine):
+        self.engine = engine
+
+    def update_top_bar(self):
+        pass
+
+
+def test_lore_refresh_keeps_the_diamond_shop(engine, monkeypatch):
+    """The real refresh_lore path, top-bar update included, must hit the
+    shop's cache; a cost change must still rebuild it."""
+    from kivy.app import App
+    from game.screens.lore import LoreScreen
+    from game.ui_helpers import _diamond
+
+    monkeypatch.setattr(App, "get_running_app",
+                        staticmethod(lambda: _FakeApp(engine)))
+    # Cards are Label-based; a bare Widget keeps the test GL-free.
+    monkeypatch.setattr(_diamond, "build_diamond_shop_card",
+                        lambda item, screen: Widget())
+    screen = LoreScreen()
+    grid = GridLayout(cols=1)
+    screen.ids["lore_grid"] = grid
+    screen.lore_tab = "shop"
+
+    screen.refresh_lore()
+    cards = list(grid.children)
+    assert cards
+    screen.refresh_lore()
+    assert all(a is b for a, b in zip(grid.children, cards))
+
+    engine.extra_expedition_slots += 1  # scales that item's cost
+    screen.refresh_lore()
+    assert not any(a is b for a, b in zip(grid.children, cards))
+
+
 class _Bar(Widget):
     bg_color = ListProperty([0, 0, 0, 1])
+
+
+class _AnimatedBar(_Bar):
+    """MinimalBar's value animation without its canvas (no GL needed)."""
+
+    value = NumericProperty(1.0)
+    _display_value = NumericProperty(1.0)
+    _animate = MinimalBar._animate
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(value=self._animate)
 
 
 class _BarHost:
@@ -199,6 +262,29 @@ def test_double_flash_restores_the_original_track_colour():
     _combat_animations.flash_hp_bar(host)
     _pump(_combat_animations._HP_FLASH_DURATION * 3)
     assert list(host._bar.bg_color) == base
+
+
+def test_flash_restores_after_the_bar_animates_its_value():
+    """Arena refresh repaints and sets the HP value in the hit's frame;
+    MinimalBar._animate then cancels every animation on the bar."""
+    host = _BarHost()
+    host._bar = _AnimatedBar()
+    base = [0.2, 0.2, 0.2, 1]
+    host._bar.bg_color = base
+    _combat_animations.flash_hp_bar(host)
+    _combat_animations.set_hp_bar_bg(host._bar, base, keep_flash=True)
+    host._bar.value = 0.5
+    _pump(_combat_animations._HP_FLASH_DURATION * 3)
+    assert list(host._bar.bg_color) == base
+
+
+def test_rebinding_to_another_unit_drops_the_flash():
+    host = _BarHost()
+    _combat_animations.flash_hp_bar(host)
+    other = [0.4, 0.4, 0.4, 1]
+    _combat_animations.set_hp_bar_bg(host._bar, other, keep_flash=False)
+    _pump(_combat_animations._HP_FLASH_DURATION * 3)
+    assert list(host._bar.bg_color) == other
 
 
 def test_repaint_during_flash_becomes_the_restored_colour():

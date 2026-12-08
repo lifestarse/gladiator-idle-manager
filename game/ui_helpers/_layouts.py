@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """ui_helpers._layouts — grid batching, rebuild-cache keys, tap binding."""
 from kivy.clock import Clock
 
@@ -55,6 +55,11 @@ def _needs_rebuild(obj, key_attr, new_key, require_children=False):
     Counterpart of _invalidate_grid_cache: that one clears every _*_key,
     this one writes a single _*_key and reports whether it moved.
 
+    The active language is part of every stored key: all cached content
+    renders t() strings, and switching language repaints no screen, so a
+    key that left it out kept the old language on screen until some other
+    input of the key happened to change. Callers pass only their own data.
+
     Lives here rather than on BaseScreen so that game.ui_helpers never has
     to import game.base_screen back (base_screen imports this package at
     module level; the reverse edge closed an import cycle). BaseScreen
@@ -66,6 +71,7 @@ def _needs_rebuild(obj, key_attr, new_key, require_children=False):
         new_key: new key value to compare
         require_children: if True, also rebuild when obj has no children
     """
+    new_key = (get_language(), new_key)
     old = getattr(obj, key_attr, None)
     if old == new_key and (not require_children or getattr(obj, 'children', True)):
         return False

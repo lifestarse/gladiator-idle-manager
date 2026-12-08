@@ -1,4 +1,4 @@
-# Build: 9
+# Build: 10
 """BaseScreen — unified base class for all game screens."""
 
 from kivy.uix.screenmanager import Screen
@@ -21,6 +21,15 @@ class BaseScreen(Screen):
 
     def _update_top_bar(self):
         self._invalidate_all_caches()
+        self._refresh_top_bar()
+
+    def _refresh_top_bar(self):
+        """Gold / diamond readouts only, leaving every cache key in place.
+
+        For screens whose cache keys cover everything their content shows
+        (LoreScreen): _update_top_bar wipes all keys on every per-tick
+        refresh, so a cache behind it can never hit.
+        """
         engine = App.get_running_app().engine
         self.gold_text = fmt_num(engine.gold)
         self.diamond_text = fmt_num(engine.diamonds)

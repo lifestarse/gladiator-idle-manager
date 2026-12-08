@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """ui_helpers._diamond — diamond shop grid rendering."""
 from ._imports import *  # noqa: F401,F403
 from ._layouts import _batch_fill_grid, _needs_rebuild
@@ -80,7 +80,10 @@ def refresh_diamond_shop_grid(lore_screen):
     if not grid:
         return
     items = lore_screen.diamond_shop_data
-    shop_key = tuple((it["id"], it.get("affordable", False)) for it in items)
+    # Everything a card shows besides t() text (the language is added by
+    # _needs_rebuild): revive / injury-heal / expedition-slot costs scale.
+    shop_key = tuple((it["id"], it["cost"], it.get("affordable", False))
+                     for it in items)
     if not _needs_rebuild(grid, '_dshop_key', shop_key, require_children=True):
         return
     cards = [build_diamond_shop_card(item, lore_screen) for item in items]

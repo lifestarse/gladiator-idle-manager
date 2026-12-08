@@ -1,12 +1,22 @@
-# Build: 3
+# Build: 4
 """ui_helpers._combat_animations — flash effects for battle cards."""
-from kivy.animation import Animation
+from kivy.clock import Clock
 
 from ._imports import *  # noqa: F401,F403
 
 
 # How long the damage tint stays on an HP bar's empty track.
 _HP_FLASH_DURATION = 0.15
+
+
+def _cancel_flash(bar):
+    """Drop the pending restore of a running flash; True if there was one."""
+    event = getattr(bar, '_flash_event', None)
+    if event is None:
+        return False
+    event.cancel()
+    bar._flash_event = None
+    return True
 
 
 def flash_hp_bar(bar_widget, flash_color=ACCENT_RED):
@@ -18,29 +28,27 @@ def flash_hp_bar(bar_widget, flash_color=ACCENT_RED):
     The colour to restore is remembered on the bar (``_flash_base``) rather
     than read back from it: a second hit in the same frame would otherwise
     capture the flash colour itself as "original" and leave the track red
-    once both animations finished. A new flash replaces the running one.
+    once both flashes ended. A new flash replaces the running one.
+
+    The restore is a Clock event kept on the bar (``_flash_event``), not
+    the on_complete of a property-less Animation: MinimalBar._animate calls
+    Animation.cancel_all(bar, '_display_value') on every value change, and
+    for an Animation with no properties that cancels it outright without
+    firing on_complete — the arena's refresh sets the HP value in the same
+    frame as the hit, so the track stayed red for good.
     """
     if not hasattr(bar_widget, '_bar') or bar_widget._bar is None:
         return
     bar = bar_widget._bar
-    running = getattr(bar, '_flash_anim', None)
-    if running is not None:
-        running.cancel(bar)
-    else:
+    if not _cancel_flash(bar):
         bar._flash_base = list(bar.bg_color)
-    flash = list(flash_color)
-    bar.bg_color = flash
-    anim = Animation(duration=_HP_FLASH_DURATION)
+    bar.bg_color = list(flash_color)
 
-    def _restore(*_args):
-        if getattr(bar, '_flash_anim', None) is not anim:
-            return
-        bar._flash_anim = None
+    def _restore(_dt):
+        bar._flash_event = None
         bar.bg_color = bar._flash_base
 
-    anim.bind(on_complete=_restore)
-    bar._flash_anim = anim
-    anim.start(bar)
+    bar._flash_event = Clock.schedule_once(_restore, _HP_FLASH_DURATION)
 
 
 def set_hp_bar_bg(bar, bg_color, keep_flash):
@@ -51,11 +59,8 @@ def set_hp_bar_bg(bar, bg_color, keep_flash):
     colour becomes the one the flash restores; a view rebound to another
     unit drops the flash, which belonged to the previous one.
     """
-    running = getattr(bar, '_flash_anim', None)
-    if running is not None:
-        if keep_flash:
-            bar._flash_base = list(bg_color)
-            return
-        bar._flash_anim = None
-        running.cancel(bar)
+    if keep_flash and getattr(bar, '_flash_event', None) is not None:
+        bar._flash_base = list(bg_color)
+        return
+    _cancel_flash(bar)
     bar.bg_color = list(bg_color)
