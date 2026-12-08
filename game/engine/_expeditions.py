@@ -1,7 +1,8 @@
-# Build: 6
+# Build: 7
 """GameEngine _ExpeditionsMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
+from game.models import shard_display_name
 
 
 class _ExpeditionsMixin:
@@ -81,9 +82,7 @@ class _ExpeditionsMixin:
                 tier = shard_info["tier"]
                 amount = random.randint(EXPEDITION_SHARD_MIN, EXPEDITION_SHARD_MAX)
                 self.shards[tier] = self.shards.get(tier, 0) + amount
-                _key = f"shard_tier_{tier}_name"
-                _translated = t(_key)
-                shard_display = _translated if _translated != _key else shard_info['name']
+                shard_display = shard_display_name(tier)
                 msg_parts = [t("expedition_returned_shard",
                                fighter=f.name, exp=exp['name'],
                                n=amount, shard=shard_display)]

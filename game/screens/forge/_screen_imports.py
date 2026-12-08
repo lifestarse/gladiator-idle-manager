@@ -1,4 +1,4 @@
-# Build: 45
+# Build: 46
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.popup import Popup
@@ -9,8 +9,8 @@ from game.base_screen import BaseScreen
 from game.widgets import AutoShrinkLabel, MinimalButton, BaseCard, FloatingText
 import game.models as _m
 from game.models import (
-    fmt_num, fmt_def, RARITY_COLORS,
-    get_upgrade_tier, item_display_name,
+    fmt_num, fmt_def, RARITY_COLORS, Result,
+    get_upgrade_tier, item_display_name, calc_item_stats, shard_display_name,
     get_max_upgrade, RARITY_MAX_UPGRADE,
 )
 from game.slots import SLOTS
@@ -18,11 +18,11 @@ from game.theme import *
 from game.theme import popup_color
 from game.constants import (
     UPGRADE_BONUS_PER_LEVEL, RELIC_STAT_SPLIT, ACCESSORY_HP_MULT,
+    FIGHTER_ATK_PER_STR, SHARD_TIER_COUNT,
 )
-from game.localization import t
+from game.localization import t, get_language
 from game.passives import render_slots
 from game.ui_helpers import (
-    _batch_fill_grid,
     refresh_forge_grid,
     build_item_info_card, build_tab_row,
     bind_text_wrap,

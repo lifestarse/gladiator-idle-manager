@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """_SkillsMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -12,6 +12,7 @@ class _SkillsMixin:
         if fighter_idx >= len(engine.fighters):
             return
         f = engine.fighters[fighter_idx]
+        self._reset_subviews()
         self.detail_index = fighter_idx
         self.roster_view = "skills"
 

@@ -1,16 +1,15 @@
-# Build: 2
+# Build: 3
 """_EquipFighterPopupMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
-from ._screen_imports import _m
 
 
 class _EquipFighterPopupMixin:
-    def _show_equip_fighter_popup(self, inv_idx, item):
+    def _show_equip_fighter_popup(self, item):
         """Pick a fighter to equip `item` on.
 
         Two fast paths bypass the popup entirely:
-          1. `app.pending_equip_target_idx` is set — user navigated here
-             from an empty slot on a specific fighter's Squad page. We
+          1. `app.pending_equip_target` (a Fighter) is set — user navigated
+             here from an empty slot on that fighter's Squad page. We
              equip on that fighter AND navigate back to their Squad detail
              so Back behaves naturally ("fill slot → see fighter with the
              new item"). If they wanted to keep browsing inventory, they
@@ -31,10 +30,10 @@ class _EquipFighterPopupMixin:
 
         app = App.get_running_app()
         engine = app.engine
-        # The caller captured inv_idx when its view was built — re-resolve
-        # by item identity in case the inventory shifted since then.
-        inv_idx = self._resolve_inv_idx(engine, item)
-        if inv_idx < 0:
+        # The item may have left the inventory (sold/equipped by a script)
+        # since the detail view was built; the equip helpers re-resolve it
+        # by identity again at action time.
+        if self._resolve_inv_idx(engine, item) < 0:
             app.show_toast(t("item_not_found"))
             self.refresh_forge()
             return
@@ -43,18 +42,20 @@ class _EquipFighterPopupMixin:
             app.show_toast(t("no_fighters"))
             return
 
-        # Fast path 1: user came from an empty-slot tap on Squad.
-        pending = getattr(app, 'pending_equip_target_idx', -1)
-        app.pending_equip_target_idx = -1  # one-shot, always clear
-        if 0 <= pending < len(engine.fighters):
-            target = engine.fighters[pending]
-            if target.available:
-                self._equip_and_return_to_roster(pending, inv_idx)
+        # Fast path 1: user came from an empty-slot tap on Squad. Held as
+        # the Fighter itself (not an index) and cleared on leaving the forge,
+        # so it can only ever land on the fighter whose slot was tapped.
+        target = getattr(app, 'pending_equip_target', None)
+        app.pending_equip_target = None  # one-shot, always clear
+        if target is not None and target.available:
+            target_idx = self._resolve_fighter_idx(engine, target)
+            if target_idx >= 0:
+                self._equip_and_return_to_roster(target_idx, item)
                 return
 
         # Fast path 2: single fighter — no picker needed.
         if len(alive) == 1:
-            self._equip_and_refresh(alive[0][0], inv_idx)
+            self._equip_and_refresh(alive[0][0], item)
             return
 
         # Build the picker via RecycleView — only visible rows materialize.
@@ -107,13 +108,9 @@ class _EquipFighterPopupMixin:
                 app.show_toast(t("not_in_battle"))
                 return
             popup.dismiss()
-            # Popup may have sat open while a script moved the inventory.
-            idx = self._resolve_inv_idx(engine, item)
-            if idx < 0:
-                app.show_toast(t("item_not_found"))
-                self.refresh_forge()
-                return
-            self._equip_and_refresh(fidx, idx)
+            # Popup may have sat open while a script moved the inventory;
+            # _equip_and_refresh re-resolves the item by identity.
+            self._equip_and_refresh(fidx, item)
         _equip_choice_callbacks['pick'] = _pick
         popup.open()
 

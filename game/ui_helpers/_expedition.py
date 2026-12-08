@@ -1,6 +1,7 @@
-# Build: 8
+# Build: 9
 """ui_helpers._expedition — expedition cards + status rendering."""
 from game.widgets import MinimalBar
+from game.models import shard_display_name
 
 from ._imports import *  # noqa: F401,F403
 from ._layouts import _batch_fill_grid, _needs_rebuild
@@ -111,10 +112,7 @@ def build_expedition_card(exp, fighters, expedition_screen):
     relic_pct = int(exp.get("relic_chance", 0) * 100)
     reward_parts = []
     if shard_info:
-        tier = shard_info["tier"]
-        _key = f"shard_tier_{tier}_name"
-        _translated = t(_key)
-        reward_parts.append(_translated if _translated != _key else shard_info["name"])
+        reward_parts.append(shard_display_name(shard_info["tier"]))
     reward_parts.append(f"{t('relic_slot')} ({relic_pct}%)")
     reward_row = BoxLayout(size_hint_y=None, height=_EXP_ROW_REWARD,
                            spacing=dp(4))

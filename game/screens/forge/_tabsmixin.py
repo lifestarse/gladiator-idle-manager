@@ -1,7 +1,6 @@
-# Build: 1
+# Build: 2
 """_TabsMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
-from ._screen_imports import _m
 
 
 class _TabsMixin:
@@ -24,7 +23,6 @@ class _TabsMixin:
     def set_inventory_tab(self, tab):
         self._save_scroll()
         self.inventory_tab = tab
-        self._inv_grid_key = None
         self._shard_grid_key = None
         self.refresh_forge()
         self._restore_scroll()
@@ -32,14 +30,12 @@ class _TabsMixin:
     def set_rarity_filter(self, rarity):
         self._save_scroll()
         self.inventory_rarity_filter = rarity
-        self._inv_grid_key = None
         self.refresh_forge()
         self._restore_scroll()
 
     def set_equip_filter(self, value):
         self._save_scroll()
         self.inventory_equip_filter = value
-        self._inv_grid_key = None
         self.refresh_forge()
         self._restore_scroll()
 
@@ -55,6 +51,5 @@ class _TabsMixin:
 
     def toggle_inventory_sort(self, *a):
         self.inventory_sort = "worst" if self.inventory_sort == "best" else "best"
-        self._inv_grid_key = None
         self.refresh_forge()
 

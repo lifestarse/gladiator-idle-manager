@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """_ClassDetailMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -12,6 +12,7 @@ class _ClassDetailMixin:
         cls_data = _m.FIGHTER_CLASSES.get(cls_id)
         if not cls_data:
             return
+        self._reset_subviews()
         self._class_detail_id = cls_id
         self.roster_view = "class_detail"
         self.hire_cost_text = t("recruit_btn", cost=fmt_num(engine.hire_cost))

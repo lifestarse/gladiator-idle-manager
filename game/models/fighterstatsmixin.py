@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """Fighter _FighterStatsMixin — derived atk/def/hp/crit/dodge from raw stats."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -40,8 +40,11 @@ class _FighterStatsMixin:
     def total_vitality(self):
         return self.vitality + self.equip_vit
 
-    def _stat_pool(self, stat_names):
-        """Sum total_<stat> for each stat in the tuple (uses total_* properties)."""
+    def stat_pool(self, stat_names):
+        """Sum total_<stat> for each stat in the tuple (uses total_* properties).
+
+        Public: the forge upgrade screen shows the same pools it explains.
+        """
         getters = {
             "str": lambda: self.total_strength,
             "agi": lambda: self.total_agility,
@@ -54,17 +57,22 @@ class _FighterStatsMixin:
 
         Formula: pool(slot, target) * lvl * 20% * mult(slot, target) / split_divisor.
         """
-        slot = SLOTS.get(slot_id)
-        if slot is None:
-            return 0
         item = self.equipment.get(slot_id)
         if not item:
             return 0
-        lvl = item.get("upgrade_level", 0)
-        if lvl <= 0:
+        return self.slot_upgrade_bonus_at(slot_id, target, item.get("upgrade_level", 0))
+
+    def slot_upgrade_bonus_at(self, slot_id, target, level):
+        """Upgrade bonus a +`level` item in `slot_id` gives this fighter on `target`.
+
+        The one copy of the formula — _slot_upgrade_bonus applies it to the
+        equipped item, the forge upgrade screen to the current and next level.
+        """
+        slot = SLOTS.get(slot_id)
+        if slot is None or level <= 0:
             return 0
-        pool_val = self._stat_pool(slot.pool_for(target))
-        raw = pool_val * lvl * UPGRADE_BONUS_PER_LEVEL / 100 * slot.mult_for(target)
+        pool_val = self.stat_pool(slot.pool_for(target))
+        raw = pool_val * level * UPGRADE_BONUS_PER_LEVEL / 100 * slot.mult_for(target)
         return int(raw) // slot.split_divisor
 
     @property

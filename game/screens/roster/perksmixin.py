@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """RosterScreen _PerksMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -24,6 +24,7 @@ class _PerksMixin:
         if fighter_idx >= len(engine.fighters):
             return
         f = engine.fighters[fighter_idx]
+        self._reset_subviews()
         self.perk_view = True
         self.detail_index = fighter_idx
         self.roster_view = "detail"
@@ -60,7 +61,8 @@ class _PerksMixin:
         engine = App.get_running_app().engine
         if fighter_idx >= len(engine.fighters):
             return
-        result = engine.unlock_perk(fighter_idx, perk_id)
+        with engine.state_lock:  # shared with the async script worker
+            result = engine.unlock_perk(fighter_idx, perk_id)
         if result.ok:
             # Rebuild with new unlocked set; expansion state is preserved.
             self._show_perk_tree(fighter_idx)

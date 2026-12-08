@@ -1,22 +1,20 @@
-# Build: 2
+# Build: 3
 """ForgeScreen _EnchantMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
 
 
 class _EnchantMixin:
-    def _show_enchant_view(self, source, idx, item, fighter=None):
-        """Separate enchantment tab for a weapon item."""
+    def _show_enchant_view(self, item):
+        """Separate enchantment tab for a weapon item.
+
+        Back returns to the detail it was opened from (_detail_parent_view);
+        the detail payload is left untouched here for that.
+        """
         from kivy.uix.label import Label
         self._enter_detail_mode()
         self._set_view("enchant")
-        self._enchant_source = source
-        self._enchant_idx = idx
-        self._enchant_item = item
-        self._enchant_fighter = fighter
-        sv = self.ids.get("forge_scroll")
-        if sv:
-            sv.scroll_y = 1
+        self._place_detail_scroll(keep=False)
         grid = self.ids.get("forge_grid")
         if not grid:
             return
@@ -86,7 +84,7 @@ class _EnchantMixin:
                 card.add_widget(desc_lbl)
 
             # Cost line
-            cost_str = f"{fmt_num(gold_cost)}g + {sh_count}x {t('shard_name_' + str(sh_tier))}"
+            cost_str = f"{fmt_num(gold_cost)}g + {sh_count}x {shard_display_name(sh_tier)}"
             cost_color = ACCENT_GREEN if can_afford else ACCENT_RED
             ench_cost_lbl = AutoShrinkLabel(
                 text=cost_str, font_size="11sp",
@@ -114,24 +112,15 @@ class _EnchantMixin:
                 btn_color=btn_color, text_color=btn_text_color,
                 size_hint_y=None, height=dp(36),
             )
-            def _do_enchant(inst, w=item, eid=ench_id, s=source, i=idx, f=fighter):
-                result = engine.enchant_weapon(w, eid)
+            def _do_enchant(inst, w=item, eid=ench_id):
+                # gold/shards are shared with the async script worker.
+                with engine.state_lock:
+                    result = engine.enchant_weapon(w, eid)
                 if result.ok:
-                    self._show_enchant_view(s, i, w, f)
+                    self._show_enchant_view(w)
                 else:
                     App.get_running_app().show_toast(result.message)
             apply_btn.bind(on_press=_do_enchant)
             card.add_widget(apply_btn)
 
             grid.add_widget(card)
-
-    def _close_enchant_view(self):
-        """Close enchantment view and return to item detail."""
-        # _set_view will be called by the detail show method we re-enter.
-        source = self._enchant_source or "inv"
-        idx = self._enchant_idx if self._enchant_idx is not None else -1
-        item = self._enchant_item
-        if source == "inv":
-            self._show_inv_detail(idx)
-        else:
-            self._show_equipped_detail(idx, item)

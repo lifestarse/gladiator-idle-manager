@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """_ActionsBuildMixin — fighter detail action buttons (train/skills/perks/etc).
 
 Split from fighterbuildmixin.py to keep both files under the 10KB src
@@ -36,7 +36,8 @@ class _ActionsBuildMixin:
             self._update_top_bar()
 
         def _step():
-            result = engine.upgrade_gladiator(fighter_idx)
+            with engine.state_lock:  # shared with the async script worker
+                result = engine.upgrade_gladiator(fighter_idx)
             if not result.ok:
                 # Only the very first tap explains itself; a hold that runs
                 # out of gold mid-way just stops.
@@ -82,9 +83,11 @@ class _ActionsBuildMixin:
                 size_hint_y=None, height=dp(48),
             )
             def _toggle_bench(inst, idx=index):
-                fi = engine.fighters[idx]
-                fi.is_active = not fi.is_active
-                engine.refresh_arena_preview()
+                # is_active is also flipped by the async script worker.
+                with engine.state_lock:
+                    fi = engine.fighters[idx]
+                    fi.is_active = not fi.is_active
+                    engine.refresh_arena_preview()
                 engine._mark_dirty()
                 self.refresh_roster()
                 self.show_fighter_detail(idx)

@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """_FighterBuildMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -77,7 +77,8 @@ class _FighterBuildMixin:
                 pts_label_widget.text = t("pts_label", n=fighter.unused_points)
 
         def _step():
-            result = engine.distribute_stat(fighter_idx, stat_key)
+            with engine.state_lock:  # shared with the async script worker
+                result = engine.distribute_stat(fighter_idx, stat_key)
             if not result.ok:
                 return False
             state["dirty"] = True
@@ -213,8 +214,9 @@ class _FighterBuildMixin:
                 size_hint_y=None, height=dp(40),
             )
             def _toggle_auto(inst, idx=index):
-                fi = engine.fighters[idx]
-                engine.set_auto_distribute(idx, not fi.auto_distribute_enabled)
+                with engine.state_lock:  # shared with the async script worker
+                    fi = engine.fighters[idx]
+                    engine.set_auto_distribute(idx, not fi.auto_distribute_enabled)
                 self.refresh_roster()
                 self.show_fighter_detail(idx)
             auto_btn.bind(on_press=_toggle_auto)

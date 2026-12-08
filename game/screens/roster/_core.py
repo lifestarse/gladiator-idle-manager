@@ -1,4 +1,4 @@
-# Build: 8
+# Build: 9
 """RosterScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _roster_callbacks, _perk_callbacks  # underscore names skipped by `import *`
@@ -6,7 +6,6 @@ from .hiremixin import _HireMixin
 from .injuriesmixin import _InjuriesMixin
 from .fighterdetailmixin import _FighterDetailMixin
 from .perksmixin import _PerksMixin
-from .equipmentmixin import _EquipmentMixin
 from .fighterbuildmixin import _FighterBuildMixin
 from .equipmentbuildmixin import _EquipmentBuildMixin
 from .actionsbuildmixin import _ActionsBuildMixin
@@ -14,7 +13,7 @@ from .skillsmixin import _SkillsMixin
 from .classdetailmixin import _ClassDetailMixin
 
 
-class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, _PerksMixin, _EquipmentMixin, _FighterBuildMixin, _EquipmentBuildMixin, _ActionsBuildMixin, _SkillsMixin, _ClassDetailMixin):
+class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, _PerksMixin, _FighterBuildMixin, _EquipmentBuildMixin, _ActionsBuildMixin, _SkillsMixin, _ClassDetailMixin):
     gladiators_data = ListProperty()
 
     graveyard_text = StringProperty("")
@@ -40,6 +39,15 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
 
     perk_view = BooleanProperty(False)
 
+    # Sub-page markers that live beside roster_view (see _reset_subviews).
+    _injuries_list_idx = -1
+
+    _injury_detail = None  # (injury_id, fighter_idx) while its page is open
+
+    _class_detail_id = None
+
+    _entered_with_detail = False
+
     _pending_state = None
 
     def get_nav_state(self):
@@ -54,6 +62,20 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
         """Restore view from navigation stack — on_enter will use this."""
         self._pending_state = state
 
+    def _reset_subviews(self):
+        """Close every sub-page marker: perk tree, injuries list/detail, class detail.
+
+        They sit beside roster_view, and on_back_pressed and the KV
+        perk/detail swap read them first. Every entry to the list or to a
+        page calls this, so a page left any other way than Back (NavBar,
+        heal-all, dismiss) cannot keep steering Back or show its stale
+        content over the next fighter's detail.
+        """
+        self.perk_view = False
+        self._injuries_list_idx = -1
+        self._injury_detail = None
+        self._class_detail_id = None
+
     def on_enter(self):
         _roster_callbacks['show_detail'] = self.show_fighter_detail
         _roster_callbacks['dismiss'] = self.dismiss
@@ -64,6 +86,7 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
         state = self._pending_state
         self._pending_state = None
         self._entered_with_detail = False
+        self._reset_subviews()
         # `_return_to_list` flag means this entry is a RETURN from forge
         # back to a detail view the user was already on (auto-equip flow).
         # Back should unwind to the list instead of skipping to whatever
@@ -88,9 +111,7 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
                 self.detail_index = -1
                 self._show_hire_view()
                 return
-        self.detail_index = -1
-        self.roster_view = "list"
-        self.refresh_roster()
+        self.close_detail()
 
     def refresh(self):
         """BaseScreen per-tick entry point."""
@@ -101,6 +122,10 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
         self._update_top_bar()
         deaths = engine.total_deaths
         self.graveyard_text = t("fallen", n=deaths) if deaths > 0 else ""
+        hire_cost = engine.hire_cost
+        hire_affordable = engine.gold >= hire_cost
+        heal_cost = engine.heal_all_injuries_cost()
+        heal_affordable = engine.gold >= heal_cost
 
         def _in_active_tab(f):
             return f.alive and f.is_active
@@ -143,12 +168,10 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
             }
             for i, f in visible
         ]
-        hire_affordable = engine.gold >= engine.hire_cost
-        self.hire_cost_text = t("recruit_btn", cost=fmt_num(engine.hire_cost))
+        self.hire_cost_text = t("recruit_btn", cost=fmt_num(hire_cost))
         self.hire_enabled = "true" if hire_affordable else "false"
-        heal_cost = engine.heal_all_injuries_cost()
         has_injuries = heal_cost > 0
-        can_afford = engine.gold >= heal_cost and has_injuries
+        can_afford = heal_affordable and has_injuries
         self.heal_all_text = t("heal_all_injuries_cost", cost=fmt_num(heal_cost)) if has_injuries else t("heal_all_injuries")
         self.heal_all_enabled = "true" if can_afford else "false"
         self.has_injuries = "true" if has_injuries else "false"
@@ -160,17 +183,6 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
             return
         self.gladiators_data = rows
         refresh_roster_grid(self)
-
-    def upgrade(self, index):
-        app = App.get_running_app()
-        result = app.engine.upgrade_gladiator(index)
-        if not result.ok and result.message:
-            app.show_toast(result.message)
-        self.refresh_roster()
-
-    def set_active(self, index):
-        App.get_running_app().engine.active_fighter_idx = index
-        self.refresh_roster()
 
     def set_roster_tab(self, tab):
         if tab not in ("active", "bench") or self.roster_tab == tab:
@@ -184,29 +196,18 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
     }
 
     def dismiss(self, index):
-        App.get_running_app().engine.dismiss_dead(index)
-        self.refresh_roster()
-
-    def add_str(self, index):
-        App.get_running_app().engine.distribute_stat(index, "strength")
-        self.refresh_roster()
-
-    def add_agi(self, index):
-        App.get_running_app().engine.distribute_stat(index, "agility")
-        self.refresh_roster()
-
-    def add_vit(self, index):
-        App.get_running_app().engine.distribute_stat(index, "vitality")
+        engine = App.get_running_app().engine
+        # The roster list is shared with the async script worker.
+        with engine.state_lock:
+            engine.dismiss_dead(index)
         self.refresh_roster()
 
     def on_back_pressed(self):
-        if getattr(self, '_injury_detail', None):
+        if self._injury_detail:
             self._back_from_injury()
             return True
-        if getattr(self, '_injuries_list_idx', -1) >= 0:
-            idx = self._injuries_list_idx
-            self._injuries_list_idx = -1
-            self.show_fighter_detail(idx)
+        if self._injuries_list_idx >= 0:
+            self.show_fighter_detail(self._injuries_list_idx)
             return True
         if self.perk_view:
             self.perk_view = False
@@ -215,11 +216,11 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
         if self.roster_view == "skills":
             self.show_fighter_detail(self.detail_index)
             return True
-        if getattr(self, '_class_detail_id', None):
+        if self.roster_view == "class_detail":
             self._back_to_hire()
             return True
         if self.roster_view != "list":
-            if getattr(self, '_entered_with_detail', False):
+            if self._entered_with_detail:
                 # Entered roster directly into detail from another screen — go back there
                 self.close_detail()
                 return False  # let go_back() pop history → previous screen

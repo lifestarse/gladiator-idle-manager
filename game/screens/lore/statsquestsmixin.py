@@ -1,8 +1,9 @@
-# Build: 2
+# Build: 3
 """LoreScreen _StatsQuestsMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
 from game.story import quest_display_name
+from game.models import shard_display_name
 
 
 class _StatsQuestsMixin:
@@ -98,19 +99,13 @@ class _StatsQuestsMixin:
             return
         engine = App.get_running_app().engine
 
-        def _shard_display(tier):
-            """Translated shard name (falls back to generic if key missing)."""
-            key = f"shard_tier_{tier}_name"
-            val = t(key)
-            return val if val != key else t("shard_name_fallback", tier=tier)
-
         def _reward_text(reward):
             parts = []
             if "diamonds" in reward:
                 parts.append(t("reward_diamonds", n=reward['diamonds']))
             if "shards" in reward:
                 for tier, count in reward["shards"].items():
-                    parts.append(f"{count}x {_shard_display(tier)}")
+                    parts.append(f"{count}x {shard_display_name(tier)}")
             return ", ".join(parts) if parts else t("reward_none")
 
         with grid_batch(grid):

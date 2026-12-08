@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 5
 """ForgeScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from .inventorymixin import _InventoryMixin
@@ -12,9 +12,8 @@ from ._scrollmixin import _ScrollMixin
 from ._tabsmixin import _TabsMixin
 from .itemdescmixin import _ItemDescMixin
 from .equipfighterpopupmixin import _EquipFighterPopupMixin
-
-
 from .navstatemixin import _NavStateMixin
+
 
 class ForgeScreen(BaseScreen, _InventoryMixin, _UpgradeMixin, _EnchantMixin, _EquipSwapMixin, _ShopMixin, _ViewStateMixin, _ScrollMixin, _TabsMixin, _ItemDescMixin, _EquipFighterPopupMixin, _NavStateMixin, _InventoryGridMixin):
     forge_items = ListProperty()
@@ -57,19 +56,21 @@ class ForgeScreen(BaseScreen, _InventoryMixin, _UpgradeMixin, _EnchantMixin, _Eq
 
     eq_detail_slot = StringProperty("")
 
+    # Identity of the detail payload. Indexes above are display hints; these
+    # are what refresh_forge re-resolves them from (see _resolve_*_detail).
+    _inv_detail_item = None
+
+    _eq_detail_owner = None
+
     lbl_top_title = StringProperty("")
 
     _preview_item = None
 
     _pending_state = None
 
-    _enchant_source = None
+    _tabs_box_key = None
 
-    _enchant_idx = None
-
-    _enchant_item = None
-
-    _enchant_fighter = None
+    _shard_grid_key = None
 
     _scroll_positions = {}  # key → scroll_y
 
@@ -81,11 +82,21 @@ class ForgeScreen(BaseScreen, _InventoryMixin, _UpgradeMixin, _EnchantMixin, _Eq
         self._cross_screen_pending = False
         self._apply_pending_state()
 
-    def refresh(self):
-        """BaseScreen per-tick entry point."""
-        self.refresh_forge()
+    def on_leave(self):
+        # The empty-slot shortcut (Squad → forge) targets one fighter for
+        # this visit only. Left unconsumed, it would silently redirect a
+        # later, unrelated "Equip" to that fighter.
+        App.get_running_app().pending_equip_target = None
 
-    def refresh_forge(self):
+    def refresh(self):
+        """BaseScreen per-tick entry point.
+
+        Same view, same payload — keep the reader's scroll position instead
+        of snapping a long detail page back to the top every dirty tick.
+        """
+        self.refresh_forge(keep_scroll=True)
+
+    def refresh_forge(self, keep_scroll=False):
         engine = App.get_running_app().engine
         self._update_top_bar()
         # Defensive: on_view_state only fires when view_state *changes*,
@@ -115,16 +126,19 @@ class ForgeScreen(BaseScreen, _InventoryMixin, _UpgradeMixin, _EnchantMixin, _Eq
                 # Detail screen owns the render pass; don't redraw over it.
                 return
             if self.view_state == "inventory_detail":
-                self._show_inv_detail(self.inv_detail_idx)
+                # -1 (item left the inventory) falls back to the list inside.
+                self._show_inv_detail(self._resolve_inv_detail_idx(engine),
+                                      keep_scroll=keep_scroll)
             elif self.view_state == "equipped_detail":
-                f = engine.fighters[self.eq_detail_fighter]
-                item = f.equipment.get(self.eq_detail_slot)
-                if item:
-                    self._show_equipped_detail(self.eq_detail_fighter, item)
+                fighter_idx, item = self._resolve_equipped_detail(engine)
+                if item is not None:
+                    self._show_equipped_detail(fighter_idx, item,
+                                               keep_scroll=keep_scroll)
                 else:
-                    # Equipped item vanished — fall back to the list.
+                    # Owner dismissed or item unequipped — fall back to the list.
                     self.eq_detail_fighter = -1
                     self.eq_detail_slot = ""
+                    self._eq_detail_owner = None
                     self._set_view("inventory_list")
                     self._refresh_inventory_grid()
             else:  # inventory_list
@@ -132,14 +146,14 @@ class ForgeScreen(BaseScreen, _InventoryMixin, _UpgradeMixin, _EnchantMixin, _Eq
             return
         if self._preview_item is not None:
             self._set_view("shop_preview")
-            self._show_shop_preview(self._preview_item)
+            self._show_shop_preview(self._preview_item, keep_scroll=keep_scroll)
             return
         # Shop mode
         self._set_view("shop")
-        self._inv_tabs_key = None  # clear inventory tabs key
         tabs_box = self.ids.get("inv_tabs_box")
-        tabs_key = ("shop", self.forge_tab, self.shop_rarity_filter, self.shop_sort)
-        if tabs_box and self._needs_rebuild(self, '_shop_tabs_key', tabs_key):
+        tabs_key = ("shop", self.forge_tab, self.shop_rarity_filter,
+                    self.shop_sort, get_language())
+        if tabs_box and self._needs_rebuild(self, '_tabs_box_key', tabs_key):
             tabs_box.clear_widgets()
             rarity_tabs = [(r, t(k)) for r, k in [
                 ("all", "filter_all"), ("common", "filter_common"),
@@ -175,20 +189,9 @@ class ForgeScreen(BaseScreen, _InventoryMixin, _UpgradeMixin, _EnchantMixin, _Eq
     def on_back_pressed(self):
         depth = getattr(self, '_entry_depth', 0)
         state = self.view_state
-        # Level 0: enchant view → back to item detail
-        if state == "enchant":
-            self._close_enchant_view()
-            return True
-        # Level 1: item upgrade → back to item detail
-        if state == "upgrade":
-            # Return to whichever detail spawned the upgrade screen
-            if self.inv_detail_idx >= 0:
-                self._set_view("inventory_detail")
-            elif self.eq_detail_fighter >= 0:
-                self._set_view("equipped_detail")
-            else:
-                self._set_view("inventory_list")
-            self.refresh_forge()
+        # Levels 0-1: enchant / item upgrade → back to the item detail
+        if state in ("upgrade", "enchant"):
+            self._return_to_detail_parent()
             return True
         # Level 2: item detail or equipped detail
         if state in ("inventory_detail", "equipped_detail"):

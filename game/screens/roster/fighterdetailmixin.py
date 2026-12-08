@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """RosterScreen _FighterDetailMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 
@@ -38,7 +38,9 @@ class _FighterDetailMixin:
         cancel_btn.bind(on_press=lambda inst: popup.dismiss())
         def _do_dismiss(inst, idx=fighter_idx):
             popup.dismiss()
-            result = engine.dismiss_fighter(idx)
+            # The roster list is shared with the async script worker.
+            with engine.state_lock:
+                result = engine.dismiss_fighter(idx)
             if result.ok:
                 App.get_running_app().show_toast(result.message)
                 self.close_detail()
@@ -53,6 +55,7 @@ class _FighterDetailMixin:
             return
         was_already_on_same = (self.roster_view == "detail"
                                and self.detail_index == index)
+        self._reset_subviews()
         self.detail_index = index
         self.roster_view = "detail"
         f = engine.fighters[index]
@@ -84,6 +87,7 @@ class _FighterDetailMixin:
                                 setattr(sv, 'scroll_y', y), 0)
 
     def close_detail(self):
+        self._reset_subviews()
         self.detail_index = -1
         self.roster_view = "list"
         self.refresh_roster()
