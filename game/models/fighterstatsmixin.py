@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """Fighter _FighterStatsMixin — derived atk/def/hp/crit/dodge from raw stats."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -26,7 +26,12 @@ class _FighterStatsMixin:
 
     @property
     def points_per_level(self):
-        return fighter_class_data(self.fighter_class)["points_per_level"]
+        # Class base plus bonus_points sources (mercenary passive Versatile:
+        # +1). Applied on each level_up from now on; past levels are not
+        # paid retroactively — a save migration doing that would not be
+        # idempotent across an older build re-saving the file.
+        return (fighter_class_data(self.fighter_class)["points_per_level"]
+                + int(self.get_perk_effects("bonus_points")))
 
     @property
     def total_strength(self):
