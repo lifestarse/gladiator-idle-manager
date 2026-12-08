@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Fine-grained golden traces of a battle — the instrument that makes a
 refactor of the combat hot path verifiable.
 
@@ -76,11 +76,11 @@ _GEAR = {
                   "str": 0, "agi": 4, "vit": 2, "upgrade_level": 1},
 }
 
-# Five classes whose passive_ability is actually implemented, each carrying
-# explicit perks. The perks are not decoration: between them they light up
-# every key `BattleManager._fighter_stats` snapshots — lifesteal_pct,
-# on_kill_heal_pct, regen_per_turn_pct, on_dodge_counter, bonus_gold_pct,
-# damage_reduction — which is exactly the set the on-hit / on-kill code paths
+# Five classes, each carrying explicit perks. The perks are not decoration:
+# between them they light up the six perk channels of
+# `BattleManager._fighter_stats` that existed when the baseline was recorded
+# — lifesteal_pct, on_kill_heal_pct, regen_per_turn_pct, on_dodge_counter,
+# bonus_gold_pct, damage_reduction — which the on-hit / on-kill code paths
 # read. With an unperked squad those branches never run and the trace cannot
 # tell a working lifesteal from a deleted one.
 #
@@ -88,9 +88,11 @@ _GEAR = {
 # semantics in get_perk_effects (upgrade REPLACES the base sum) are covered
 # too.
 #
-# `berserker` is deliberately absent: its passive `damage_bonus_on_low_hp` is
-# declared in data/fighter_classes.json and read by no code today, so a
-# berserker here would move these traces the moment that gets wired up.
+# `berserker` is deliberately absent, and so are the stacking / resist /
+# armor-pen perks: they were wired up after this baseline was recorded, and
+# adding them would mean a deliberate re-record with a fresh SEED search.
+# Blood Fury and those perks are pinned by tests/test_perk_effects.py and by
+# the behaviour probes in tests/test_perk_effect_registry.py instead.
 _SQUAD = [
     ("Trace-Merc", "mercenary", ["merc_sellsword_mastery",     # lifesteal_pct
                                  "merc_coin_hunter",           # bonus_gold_pct
@@ -107,9 +109,13 @@ _ARENA_TIER = 10
 _ARENA_ENEMIES = 5
 _BOSS_ARENA_TIER = 8
 
-# Every key `BattleManager._fighter_stats` snapshots that the attack phases
-# actually branch on. The sensitivity test zeroes each in turn and requires
-# the trace to move — that is what proves the baseline exercises the branch.
+# The six perk channels `BattleManager._fighter_stats` snapshotted when this
+# baseline was recorded, all of which the attack phases branch on. The
+# sensitivity test zeroes each in turn and requires the trace to move — that
+# is what proves the baseline exercises the branch. Snapshot keys added later
+# (atk_per_kill, def_per_hit, crit_armor_pen, status_resist_pct,
+# enemy_dodge_reduction, low_hp_damage) are held by the probes of
+# tests/test_perk_effect_registry.py.
 _PERK_CHANNELS = (
     "lifesteal_pct",
     "on_kill_heal_pct",

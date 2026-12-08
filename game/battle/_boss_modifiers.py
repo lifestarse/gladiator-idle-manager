@@ -1,9 +1,13 @@
-# Build: 7
+# Build: 8
 """Boss modifier effects — hooks into battle phases."""
 from ._shared import *  # noqa: F401,F403
 from ._types import BattleEvent
 
 IMPLEMENTED_MODIFIERS = {"regeneration", "enrage", "thorns", "shield", "berserk"}
+# Any modifier that harms a FIGHTER must scale with that fighter's `resist`
+# (status_resist_pct, capped at STATUS_RESIST_CAP): thorns, enrage and the
+# berserk ATK bonus do. regeneration and shield act on the boss itself and
+# have nothing to resist.
 
 # Which modifiers actually do work in each hook. Other modifiers on the
 # boss are no-ops in that hook, so we can skip iterating them. At 1000
@@ -99,8 +103,11 @@ class BossModifierHandler:
 
     # --- Hook: after player hits boss ---
 
-    def on_boss_hit(self, boss, tracker, attacker, damage):
-        """Called after fighter deals damage to boss. Handles thorns, shield."""
+    def on_boss_hit(self, boss, tracker, attacker, damage, resist=0.0):
+        """Called after fighter deals damage to boss. Handles thorns, shield.
+
+        resist: the attacker's status_resist_pct — scales the thorns
+        reflection down."""
         events = []
         active_hooks = _HOOK_MODIFIERS["on_boss_hit"]
         for mod_id in getattr(boss, 'modifiers', []):
@@ -131,7 +138,7 @@ class BossModifierHandler:
 
             elif mod_id == "thorns":
                 reflect_pct = params.get("reflect_pct", 0.15)
-                reflect = max(1, int(damage * reflect_pct))
+                reflect = max(1, int(damage * reflect_pct * (1 - resist)))
                 attacker.hp = max(0, attacker.hp - reflect)
                 events.append(BattleEvent(
                     "status", attacker=boss.name, defender=attacker.name,
@@ -144,9 +151,18 @@ class BossModifierHandler:
 
     # --- Hook: before boss attacks ---
 
-    def on_boss_attack_pre(self, boss, tracker):
-        """Called before boss damage roll. Returns stat overrides dict."""
+    def on_boss_attack_pre(self, boss, tracker, resist=0.0):
+        """Called before boss damage roll. Returns stat overrides dict.
+
+        resist: the target's status_resist_pct. Scales both the berserk
+        bonus already folded into boss.attack and the enrage bonus."""
         overrides = {}
+        # Berserk resisted against this target. Done before the loop, not as
+        # a branch inside it: boss.modifiers is in random order and enrage
+        # builds on overrides.get('attack', ...), so this must come first.
+        if resist and tracker.atk_bonus_pct:
+            overrides["attack"] = tracker.effective_attack(
+                bonus_scale=1 - resist)
         active_hooks = _HOOK_MODIFIERS["on_boss_attack_pre"]
         for mod_id in getattr(boss, 'modifiers', []):
             if mod_id not in active_hooks:
@@ -159,7 +175,7 @@ class BossModifierHandler:
             if mod_id == "enrage":
                 threshold = params.get("hp_threshold_pct", 0.5)
                 if boss.hp / max(1, boss.max_hp) <= threshold:
-                    bonus = params.get("atk_bonus_pct", 0.20)
+                    bonus = params.get("atk_bonus_pct", 0.20) * (1 - resist)
                     base = overrides.get("attack", boss.attack)
                     overrides["attack"] = int(base * (1 + bonus))
 

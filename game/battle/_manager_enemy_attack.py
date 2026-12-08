@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """BattleManager _EnemyAttackPhaseMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -20,8 +20,10 @@ class _EnemyAttackPhaseMixin:
         counter_pct = cache['on_dodge_counter_pct']
         if counter_pct <= 0:
             return
-        s = self.state
-        counter_dmg = max(1, int(cache['attack'] * counter_pct))
+        # Blood Fury applies to the counter too (no-op multiplier 1.0
+        # for fighters without it).
+        counter_dmg = max(1, int(cache['attack'] * counter_pct
+                                 * self._low_hp_damage_mult(defender, cache)))
         hp_before = attacker.hp
         attacker.hp = max(0, attacker.hp - counter_dmg)
         actual = hp_before - attacker.hp
@@ -34,14 +36,7 @@ class _EnemyAttackPhaseMixin:
             message=t("battle_counter", defender=defender.name,
                       attacker=attacker.name, dmg=_fn(actual))))
         if attacker.hp <= 0:
-            reward = attacker.gold_reward
-            gold_bonus = cache['bonus_gold_pct']
-            if gold_bonus > 0:
-                reward = int(reward * (1 + gold_bonus))
-            s.gold_earned += reward
-            self.engine.award_gold(reward)
-            attacker._kill_awarded = True
-            defender.kills += 1
+            self._credit_kill(defender, attacker, cache)
             events.append(BattleEvent(
                 "death", defender=attacker.name, is_kill=True,
                 message=t("battle_counter_killed", target=attacker.name),
@@ -90,18 +85,21 @@ class _EnemyAttackPhaseMixin:
 
         Returns damage actually dealt (0 = dodged)."""
         s = self.state
+        # Before the pre-hook: the target's resistance scales the boss's
+        # ATK bonuses. A cache read consumes no randomness.
+        def_cache = self._fighter_stats(target)
         # Boss modifiers: pre-attack (temp ATK override)
         _atk_backup = None
         if self._mod_handler and getattr(enemy, 'modifiers', None):
             tracker = s.enemy_status.get(id(enemy))
             if tracker:
-                overrides = self._mod_handler.on_boss_attack_pre(enemy, tracker)
+                overrides = self._mod_handler.on_boss_attack_pre(
+                    enemy, tracker, resist=def_cache['status_resist_pct'])
                 if 'attack' in overrides:
                     _atk_backup = enemy.attack
                     enemy.attack = overrides['attack']
 
         try:
-            def_cache = self._fighter_stats(target)
             # Perk: damage_reduction + Shield Wall (multiplicative)
             dr = def_cache['damage_reduction']
             shield_dr = s.team_shield["reduction_pct"] if s.team_shield else 0
@@ -124,6 +122,10 @@ class _EnemyAttackPhaseMixin:
         finally:
             if _atk_backup is not None:
                 enemy.attack = _atk_backup
+        # def_per_hit_taken: a landed hit (after damage reduction) stacks,
+        # effective from the next hit on.
+        if actual > 0:
+            self._note_hit_taken(target, def_cache)
         return actual
 
     def _enemy_attack_bury_target(self, target, alive_fighters, target_idx, events):

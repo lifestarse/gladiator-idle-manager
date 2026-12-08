@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """BattleManager _PlayerAttackPhaseMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -66,14 +66,7 @@ class _PlayerAttackPhaseMixin:
             message=t("battle_destroyed", target=target.name),
             is_boss=s.is_boss_fight,
         ))
-        reward = target.gold_reward
-        gold_bonus = atk_cache['bonus_gold_pct']
-        if gold_bonus > 0:
-            reward = int(reward * (1 + gold_bonus))
-        s.gold_earned += reward
-        self.engine.award_gold(reward)
-        target._kill_awarded = True
-        fighter.kills += 1
+        self._credit_kill(fighter, target, atk_cache)
 
     def _pa_apply_on_kill_heal(self, fighter, atk_cache):
         # Perk: on_kill_heal (cached)
@@ -83,7 +76,8 @@ class _PlayerAttackPhaseMixin:
             heal = max(1, int(mh * okh_pct))
             fighter.hp = min(mh, fighter.hp + heal)
 
-    def _pa_boss_hit_retaliation(self, s, fighter, target, actual, events):
+    def _pa_boss_hit_retaliation(self, s, fighter, target, actual, atk_cache,
+                                 events):
         # Boss modifiers: on hit (target survived the blow).
         # True → thorns killed the attacker.
         if not (self._mod_handler and actual > 0 and getattr(target, 'modifiers', None)):
@@ -92,7 +86,8 @@ class _PlayerAttackPhaseMixin:
         if not tracker:
             return False
         events.extend(self._mod_handler.on_boss_hit(
-            target, tracker, fighter, actual))
+            target, tracker, fighter, actual,
+            resist=atk_cache['status_resist_pct']))
         # Thorns may have killed the attacker
         if fighter.hp > 0:
             return False
@@ -136,7 +131,7 @@ class _PlayerAttackPhaseMixin:
             s.next_alive_enemy()
             return True
         return not self._pa_boss_hit_retaliation(s, fighter, target, actual,
-                                                 events)
+                                                 atk_cache, events)
 
     def _pa_frenzy_attacks(self, s, fighter, ss, atk_mult, atk_cache, events):
         # Frenzy: extra attacks on same or next target
@@ -144,9 +139,12 @@ class _PlayerAttackPhaseMixin:
             target = self._pa_acquire_target(s)
             if not target:
                 break
+            # Blood Fury re-read per swing: thorns and lifesteal move HP
+            # between swings.
             ev2, actual2, _ = _resolve_attack(
                 fighter, target,
-                damage_mult=ss.extra_attack_mult * atk_mult,
+                damage_mult=(ss.extra_attack_mult * atk_mult
+                             * self._low_hp_damage_mult(fighter, atk_cache)),
                 atk_cache=atk_cache)
             events.append(ev2)
             if not self._pa_after_hit(s, fighter, target, actual2, atk_cache,
@@ -171,7 +169,9 @@ class _PlayerAttackPhaseMixin:
             atk_cache = self._fighter_stats(fighter)
             ev, actual, is_crit = _resolve_attack(
                 fighter, target,
-                force_crit=force_crit, damage_mult=atk_mult,
+                force_crit=force_crit,
+                damage_mult=atk_mult * self._low_hp_damage_mult(fighter,
+                                                                atk_cache),
                 atk_cache=atk_cache)
             events.append(ev)
 

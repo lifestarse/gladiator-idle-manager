@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """The DEF -> damage-reduction curve has three consumers.
 
 game.models.defense_mitigation is the definition; CombatUnit.take_damage
@@ -80,6 +80,53 @@ def test_battle_resolve_inline_copy_matches_take_damage(defense, monkeypatch):
     )
     assert is_crit is False
     assert actual == _Target(defense).take_damage(_RAW)
+
+
+class _RollRandom(_FixedRandom):
+    """Like _FixedRandom, but every random() returns `roll`."""
+
+    def __init__(self, roll):
+        self.roll = roll
+
+    def random(self):
+        return self.roll
+
+
+_PERK_ROLL = 0.3          # dodges a 0.5 dodge chance, not a 0.2 one
+_PERK_DODGE = 0.5
+_PERK_DODGE_REDUCTION = 0.3
+_PERK_ARMOR_PEN = 0.2
+_PERK_CRIT_MULT = 1.5
+
+
+@pytest.mark.parametrize("defense", _DEFENSES)
+def test_battle_resolve_inline_copy_matches_take_damage_with_perks(
+        defense, monkeypatch):
+    """The inline copy must also honour crit_armor_pen and
+    enemy_dodge_reduction exactly as take_damage does."""
+    from game.battle import _resolve
+    import game.models._combat as combat
+
+    rng = _RollRandom(_PERK_ROLL)
+    monkeypatch.setattr(_resolve, "random", rng)
+    monkeypatch.setattr(combat, "random", rng)
+    attacker = _Target(0)
+    atk_cache = {'crit_chance': 0.0, 'attack': _RAW,
+                 'crit_mult': _PERK_CRIT_MULT,
+                 'crit_armor_pen': _PERK_ARMOR_PEN,
+                 'enemy_dodge_reduction': _PERK_DODGE_REDUCTION}
+    defender = _Target(defense)
+    _ev, actual, is_crit = _resolve._resolve_attack(
+        attacker, defender, force_crit=True, atk_cache=atk_cache,
+        def_cache={'dodge_chance': _PERK_DODGE, 'defense': defense},
+    )
+    assert is_crit is True
+    reference = _Target(defense)
+    reference.dodge_chance = _PERK_DODGE
+    expected = reference.take_damage(
+        int(_RAW * _PERK_CRIT_MULT), armor_pen=_PERK_ARMOR_PEN,
+        dodge_reduction=_PERK_DODGE_REDUCTION)
+    assert actual == expected > 0
 
 
 def test_mitigation_is_bounded_and_monotonic():

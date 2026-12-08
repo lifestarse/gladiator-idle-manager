@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """BattleManager _SupportPhasesMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -28,6 +28,27 @@ class _SupportPhasesMixin:
                 reward = enemy.gold_reward
                 s.gold_earned += reward
                 self.engine.award_gold(reward)
+
+    def _credit_kill(self, fighter, target, stats):
+        """Pay and count a kill credited to `fighter` — every direct-kill
+        site (main swing, Frenzy swing, dodge counter) goes through here.
+        The death event stays at the call site (its message differs).
+
+        Gold (with bonus_gold_pct), the `_kill_awarded` stamp that keeps
+        _award_unpaid_kills from paying it twice, the fighter's kill count
+        and the atk_per_kill stack. Unattributed kills (DOT, chain splash)
+        take _award_unpaid_kills instead and stack nothing.
+        """
+        s = self.state
+        reward = target.gold_reward
+        gold_bonus = stats['bonus_gold_pct']
+        if gold_bonus > 0:
+            reward = int(reward * (1 + gold_bonus))
+        s.gold_earned += reward
+        self.engine.award_gold(reward)
+        target._kill_awarded = True
+        fighter.kills += 1
+        self._note_kill(fighter, stats)
 
     def _declare_victory(self, events):
         """Mark battle as won, heal fighters, emit victory event."""

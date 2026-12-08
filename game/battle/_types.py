@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Battle type definitions (enums, state dataclasses)."""
 from ._shared import *  # noqa: F401,F403
 
@@ -61,16 +61,27 @@ class EnemyStatusTracker:
         self.original_defense = original_defense
         self.skip_next_turn = False  # paralyze flag
         self.modifier_state = {}    # boss modifier per-fight state
-        self.atk_bonus_pct = 0.0    # boss berserk, additive on original ATK
+        # Boss berserk, additive on original ATK. Scaled down per target by
+        # that fighter's status_resist_pct (effective_attack(bonus_scale) via
+        # BossModifierHandler.on_boss_attack_pre), so any future writer of
+        # this field is resisted the same way.
+        self.atk_bonus_pct = 0.0
         self.atk_debuff_pct = 0.0   # weaken / frostbite, 0 when expired
         self.def_debuff_pct = 0.0   # corruption, 0 when expired
 
-    def apply_stats(self, enemy):
-        """Write the enemy's effective ATK/DEF from base + active modifiers."""
-        attack = self.original_attack + int(self.original_attack * self.atk_bonus_pct)
+    def effective_attack(self, bonus_scale=1.0):
+        """ATK from base + active modifiers. `bonus_scale` shrinks only the
+        atk_bonus_pct part (a target's status resistance); debuffs apply on
+        top as usual. The one formula apply_stats and the resist path share."""
+        attack = self.original_attack + int(
+            self.original_attack * self.atk_bonus_pct * bonus_scale)
         if self.atk_debuff_pct:
             attack = int(attack * (1 - self.atk_debuff_pct))
-        enemy.attack = attack
+        return attack
+
+    def apply_stats(self, enemy):
+        """Write the enemy's effective ATK/DEF from base + active modifiers."""
+        enemy.attack = self.effective_attack()
         defense = self.original_defense
         if self.def_debuff_pct:
             defense = int(defense * (1 - self.def_debuff_pct))
@@ -91,6 +102,23 @@ class SkillState:
         self.dodge_next_attack = False    # Shadowstep: auto-dodge next hit
         self.extra_attacks = 0            # Frenzy: remaining bonus swings this turn
         self.extra_attack_mult = 1.0      # Frenzy: damage multiplier for bonus swings
+
+
+class FighterFightStacks:
+    """Per-fight counters behind the stacking perks of one fighter.
+
+    kills       — kills credited to the fighter (atk_per_kill);
+    hits_taken  — enemy hits that landed on it (def_per_hit_taken).
+
+    Kept apart from BattleState.fighter_stat_cache on purpose: the snapshot
+    is dropped whenever an injury changes the fighter's stats, the stacks
+    must survive that. A new BattleState per fight resets them.
+    """
+    __slots__ = ("kills", "hits_taken")
+
+    def __init__(self):
+        self.kills = 0
+        self.hits_taken = 0
 
 
 class BattleState:
@@ -116,7 +144,8 @@ class BattleState:
         # injury is added via handle_fighter_death, which invalidates the
         # entry. Biggest win is in boss fights: same 1000 fighters attack
         # the same boss for 40+ turns, previously recomputing stats every
-        # single attack.
+        # single attack. The one in-place change: 'attack' / 'defense' move
+        # with the fight's stacks (_StatsMixin._apply_fight_stacks).
         self.fighter_stat_cache: dict = {}
         # Scalar running total of team atk_bonus_pct. Previously recomputed
         # via sum(genexpr) on every single player attack — in a 1000-fighter
@@ -131,6 +160,9 @@ class BattleState:
         # _tick_skill_buffs. Anti-permastun guard — without it, stacked
         # retiarii would lock any boss indefinitely.
         self.enemy_stun_immunity: dict = {}
+        # id(fighter) -> FighterFightStacks. Created lazily, only for
+        # fighters carrying atk_per_kill / def_per_hit_taken.
+        self.fighter_stacks: dict = {}
 
     @property
     def current_enemy(self):

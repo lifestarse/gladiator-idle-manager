@@ -1,4 +1,4 @@
-# Build: 24
+# Build: 25
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -153,6 +153,15 @@ SEVERITY_DEATH_CHANCE = {
 DAMAGE_VARIANCE_LOW = 0.70       # min damage roll multiplier
 DAMAGE_VARIANCE_HIGH = 1.30      # max damage roll multiplier
 DEFENSE_DIVISOR = 100            # reduction = def / (def + DIVISOR)
+
+# --- Perk effect caps (registry: game/models/_perk_effects.py) ---
+# status_resist_pct sums across sources (four perks cross-class reach 1.60).
+# Without a cap 1 - resist goes negative and enrage would push a boss BELOW
+# its base ATK. 0.90 is the largest pair of perks (Last Stand 0.50 + Vanish
+# 0.40), so only triples get clipped.
+STATUS_RESIST_CAP = 0.90
+# crit_armor_pen: a crit cannot ignore more than all of the target's DEF.
+CRIT_ARMOR_PEN_CAP = 1.0
 
 # --- Item passives (game/passives/) ---
 # Definitions live in data/item_passives.json, keyed "<item_id>#<n>". All
