@@ -246,6 +246,7 @@
   "view_leaderboard": "ПОКАЗАТИ РЕЙТИНГ",
   "cloud_connected": "Підключено!",
   "cloud_failed": "Помилка: {reason}",
+  "purchase_failed": "Покупку не здійснено: {reason}",
   "cloud_uploaded": "Збережено в хмарі!",
   "cloud_loaded": "Завантажено з хмари!",
   "cloud_newer_available": "У хмарі є новіше збереження з іншого пристрою — відкрийте «Хмару», щоб завантажити",

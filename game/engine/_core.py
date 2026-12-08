@@ -1,4 +1,4 @@
-# Build: 22
+# Build: 23
 """GameEngine core — construction + data wiring. Inherits mixins.
 
 Events/lifecycle methods live in coreeventsmixin.py / corelifecyclemixin.py;

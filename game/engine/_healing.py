@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """GameEngine _HealingMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -29,25 +29,6 @@ class _HealingMixin:
             fighters = [f for f in self.fighters if f.available]
         total_missing = sum(max(0, f.max_hp - f.hp) for f in fighters if f.alive and f.hp > 0)
         return self._gold_for_hp(total_missing)
-
-    def get_single_heal_cost(self, fighter):
-        """Gold cost to fully heal one fighter's HP, scaling with arena tier.
-
-        Takes the Fighter object rather than a roster index so callers can
-        pass a combatant straight out of battle_mgr.state.player_fighters.
-        Returns 0 when the fighter needs no healing (full HP, dead, or
-        downed at 0 HP — those need a revive, not a heal).
-        """
-        return self.get_hp_heal_cost([fighter])
-
-    def heal_one_hp(self, fighter):
-        """Heal one fighter's HP; when gold does not cover the full cost,
-        heal as much as it pays for.
-
-        Returns (healed_count, gold_spent) — the same shape as heal_all_hp,
-        so both healing entry points report results identically.
-        """
-        return self.heal_all_hp([fighter])
 
     def heal_all_hp(self, fighters=None):
         """Heal all fighters to full HP. If gold falls short, heal as much HP

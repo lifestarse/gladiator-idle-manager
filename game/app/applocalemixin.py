@@ -1,4 +1,4 @@
-# Build: 9
+# Build: 10
 """App _AppLocaleMixin."""
 from game.app._shared import *  # noqa: F401,F403
 
@@ -97,21 +97,47 @@ class _AppLocaleMixin:
         # already fell back to "en" during engine.load(), so get_language()
         # would report the fallback and this check would never fire.
         lang = get_requested_language()
-        from game.remote_content import packs
-        if lang in packs.BUNDLED_LANGS or packs.is_installed(lang):
+        if self._language_present(lang):
             return
         from game.ui_helpers import open_language_pack_fetch
-        open_language_pack_fetch(lang, on_done=self._apply_language_now)
+        # The run already exists (items were migrated in load() under the
+        # English fallback), so the fetch ends with the full run-level switch.
+        open_language_pack_fetch(lang, on_done=self._apply_language_to_run)
+
+    @staticmethod
+    def _language_present(lang):
+        """True if `lang` can be rendered without downloading a pack."""
+        from game.remote_content import packs
+        return lang in packs.BUNDLED_LANGS or packs.is_installed(lang)
+
+    def _refresh_language_after_load(self, prev_lang):
+        """A save applied mid-session (cloud adopt) can carry a different
+        language. engine.load() switched the engine to it, but app strings,
+        the data overlay of the previous language and baked item names stay
+        stale — finish the switch here (fetching the pack if it is missing).
+
+        Skipped on the first launch: the mandatory language picker is open
+        then and owns the choice (_finish_first_launch applies it).
+        """
+        if getattr(self.engine, "_is_first_launch", False):
+            return
+        lang = get_requested_language()
+        if lang == prev_lang:
+            return
+        if self._language_present(lang):
+            self._apply_language_to_run(lang)
+        else:
+            self._ensure_saved_language_present()
 
     def _apply_language_now(self, lang_code):
         """Re-read data for a language that is now present, and repaint.
 
         The one place the language switch is spelled out. Every entry point
-        goes through it — first-launch picker, the returning-player pack
-        fetch, and the More tab's picker
-        (game.screens.more.helpmixin._HelpMixin._set_language), which adds its
-        own tail on top. A step added here reaches all of them; a second copy
-        would leave whichever entry point it missed half switched.
+        goes through it — via _apply_language_to_run for the first-launch
+        picker, the returning-player pack fetch, a cloud adopt and the More
+        tab's picker (game.screens.more.helpmixin._HelpMixin._set_language).
+        A step added here reaches all of them; a second copy would leave
+        whichever entry point it missed half switched.
         """
         from game.localization import load_languages
         from game.data_loader import data_loader
@@ -137,8 +163,20 @@ class _AppLocaleMixin:
                 if isinstance(screen, BaseScreen):
                     screen._invalidate_all_caches()
 
-    def _finish_first_launch(self, lang_code):
+    def _apply_language_to_run(self, lang_code):
+        """Switch language for a live run: the app-wide switch, then re-bake
+        item names and persist.
+
+        Item names are baked into inventory + equipment when items are
+        migrated, and save() does not migrate (see the engine.save note about
+        detached UI references breaking upgrade-many-times), so every switch
+        that happens after load() must ask for it to see the new language on
+        existing items.
+        """
         self._apply_language_now(lang_code)
         self.engine._migrate_all_items()
-        self.engine._is_first_launch = False
         self.engine.save()
+
+    def _finish_first_launch(self, lang_code):
+        self.engine._is_first_launch = False
+        self._apply_language_to_run(lang_code)

@@ -1,4 +1,4 @@
-# Build: 19
+# Build: 20
 """GameEngine _PersistenceReadMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -23,10 +23,15 @@ SAVE_APPLY_FAULTS = (AttributeError, TypeError, KeyError, IndexError,
 
 class _PersistenceReadMixin:
     def load(self, data=None):
+        """Load from disk (data=None) or apply an external save dict (cloud).
+
+        Returns True if the save was applied (or there was none to apply:
+        fresh install), False if it could not be — saves then stay blocked
+        where that protects a real save (see the two paths below).
+        """
         if data is None:
-            self._load_from_disk()
-        else:
-            self._load_external(data)
+            return self._load_from_disk()
+        return self._load_external(data)
 
     def _load_from_disk(self):
         # Candidate fallback (primary → .tmp → .bak) + quarantine of an
@@ -44,6 +49,7 @@ class _PersistenceReadMixin:
             self._load_failed = True
         if not applied:
             self._start_fresh_game()
+        return applied or not load_failed
 
     def _load_external(self, data):
         """Apply a save handed in from outside (cloud download).
@@ -52,15 +58,20 @@ class _PersistenceReadMixin:
         call, so the player keeps a coherent game instead of a mix of both
         saves. Saves stay blocked for the session anyway: the on-disk save
         was never touched and must not be overwritten by a load the player
-        believes succeeded.
+        believes succeeded. A successful apply clears an earlier block.
         """
         previous_saved_at = self.last_saved_at
         previous = self._build_save_data()
         try:
             self._apply_save_data(data)
-            return
         except SAVE_APPLY_FAULTS as e:
             _log.exception("[ENGINE] CRITICAL: external save failed to apply: %s", e)
+        else:
+            # A fully applied external save IS the state now — whatever
+            # blocked saving before (an unreadable local file, an earlier
+            # failed cloud apply) no longer guards anything worth keeping.
+            self._load_failed = False
+            return True
         self._load_failed = True
         try:
             self._apply_save_data(previous)
@@ -70,6 +81,7 @@ class _PersistenceReadMixin:
         # _build_save_data stamped "now"; the state still descends from
         # the save it was last really written to.
         self.last_saved_at = previous_saved_at
+        return False
 
     def _start_fresh_game(self):
         """Brand-new game state: every saved field at its default, one

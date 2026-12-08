@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """GameEngine _CombatSpawnMixin — enemy staging: spawn, boss, arena preview."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -48,11 +48,17 @@ class _CombatSpawnMixin:
         """
         if getattr(self, 'battle_active', False):
             return
-        if self.has_staged_boss():
-            return
-        if self._revenge_common or self._revenge_boss:
+        if self.preview_is_stage_owned():
             return
         self._spawn_enemy()
+
+    def preview_is_stage_owned(self):
+        """True when the arena preview belongs to a stage that must not be
+        re-rolled: a living staged boss, or queued revenge enemies (they
+        carry their own count)."""
+        if self.has_staged_boss():
+            return True
+        return bool(self._revenge_common or self._revenge_boss)
 
     def spawn_boss_enemy(self):
         """Spawn a boss-tier enemy as current_enemy (no battle start)."""

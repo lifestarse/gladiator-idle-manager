@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 6
 """ArenaScreen _BattleFlowMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -93,6 +93,8 @@ class _BattleFlowMixin:
             return
         self.is_fighting = True
         if self.arena_mode == "boss":
+            # start_boss_fight re-stages a boss itself when the staged enemy
+            # is not a living one (reset / load re-spawned a common wave).
             events = engine.start_boss_fight()
             self._ticker(t("boss_challenge"), ACCENT_RED)
         else:
@@ -103,8 +105,18 @@ class _BattleFlowMixin:
             self._ticker(t("auto_battle"), ACCENT_GOLD)
             if has_boss:
                 self._show_boss_revenge_popup(engine.current_enemy.name)
-        self._display_events(events)
+        self._display_events(events, engine.battle_mgr.state)
         Clock.schedule_interval(self._auto_turn, self._turn_interval())
+
+    def _sync_enemy_to_mode(self):
+        """Boss mode is a screen property, but roguelike_reset() and load()
+        re-spawn a common wave behind its back. Re-stage the boss so the
+        preview matches the mode the toggle shows."""
+        engine = App.get_running_app().engine
+        if self.arena_mode != "boss" or engine.battle_active:
+            return
+        if not engine.has_staged_boss():
+            engine.spawn_boss_enemy()
 
     def toggle_arena_mode(self):
         engine = App.get_running_app().engine
@@ -122,23 +134,18 @@ class _BattleFlowMixin:
             engine._spawn_enemy()
         self.refresh_ui()
 
-    def next_turn(self):
-        engine = App.get_running_app().engine
-        if not engine.battle_active:
-            return
-        events = engine.battle_next_turn()
-        self._display_events(events)
-        self._check_battle_end(engine)
-        self.refresh_ui()
-
     def skip_battle(self):
         engine = App.get_running_app().engine
         if not engine.battle_active:
             return
         Clock.unschedule(self._auto_turn)
+        # Hold THIS battle's state: an ON_BATTLE_END script fires inside the
+        # call below and may start (and resolve) a new battle, replacing
+        # battle_mgr.state before we get to read the outcome.
+        state = engine.battle_mgr.state
         events = engine.battle_skip()
-        self._display_events(events)
-        self._check_battle_end(engine)
+        self._display_events(events, state)
+        self._check_battle_end(engine, state)
         self.refresh_ui()
 
     def _auto_turn(self, dt):
@@ -151,13 +158,16 @@ class _BattleFlowMixin:
             self.is_fighting = False
             self._check_pending_reset()
             return
+        state = engine.battle_mgr.state  # see skip_battle
         events = engine.battle_next_turn()
-        self._display_events(events)
-        self._check_battle_end(engine)
+        self._display_events(events, state)
+        self._check_battle_end(engine, state)
         self.refresh_ui()
 
-    def _check_battle_end(self, engine):
-        state = engine.battle_mgr.state
+    def _check_battle_end(self, engine, state):
+        """React to the end of the battle `state` — the arena's own battle,
+        captured before the turn ran (not engine.battle_mgr.state, which a
+        scripted battle may have replaced by now)."""
         if state.phase == BattlePhase.VICTORY:
             Clock.unschedule(self._auto_turn)
             self.is_fighting = False
@@ -187,8 +197,7 @@ class _BattleFlowMixin:
                 engine._spawn_enemy()
             if engine.should_show_interstitial():
                 ad_manager.show_interstitial()
-            if engine.wins % 10 == 0:
-                engine.submit_scores()
+            engine.maybe_submit_scores()
         elif state.phase == BattlePhase.DEFEAT:
             Clock.unschedule(self._auto_turn)
             self.is_fighting = False
@@ -197,7 +206,11 @@ class _BattleFlowMixin:
             self._spawn_float(t("defeat"), ACCENT_RED)
             Clock.schedule_once(lambda dt: self._check_pending_reset(), 1.0)
 
-    def _display_events(self, events):
+    def _display_events(self, events, state):
+        """Animate `events` of the battle `state`. Units are matched by
+        identity (BattleEvent.*_uid), never by name: names repeat within a
+        wave and across the roster."""
+        player_uids = {id(f) for f in state.player_fighters}
         for ev in events[-6:]:
             # Kill/skill messages go to the divider ticker — the old
             # centre-screen floats rendered on top of the unit cards.
@@ -209,31 +222,24 @@ class _BattleFlowMixin:
             # Boss intro — dramatic banner with the boss name. The engine
             # emitted this event all along; the UI just ignored it.
             if ev.event_type == "boss_intro":
-                bm = getattr(App.get_running_app().engine,
-                             "battle_mgr", None)
-                enemies = getattr(getattr(bm, "state", None), "enemies", [])
-                boss_name = enemies[0].name if enemies else ""
+                boss_name = state.enemies[0].name if state.enemies else ""
                 self._show_boss_banner(boss_name)
 
-            # Animate attacker sprite on attack
-            if ev.event_type == "attack" and ev.damage > 0 and ev.attacker:
-                widget = self._find_unit_view(ev.attacker, is_player=not ev.is_boss)
+            # Animate attacker sprite on attack. Side comes from membership
+            # in the player roster of this battle — ev.is_boss is the fight
+            # type, not the attacker's side.
+            if ev.event_type == "attack" and ev.damage > 0 and ev.attacker_uid:
+                widget = self._find_unit_view(
+                    ev.attacker_uid, is_player=ev.attacker_uid in player_uids)
                 if widget is not None:
                     self._set_sprite_frame(widget, "attack", revert_delay=0.3)
 
             # Damage number + HP bar flash on the defender's card
-            if ev.event_type == "attack" and ev.damage > 0 and ev.defender:
-                is_player = any(
-                    f.name == ev.defender
-                    for f in getattr(
-                        getattr(App.get_running_app().engine, "battle_mgr", None),
-                        "state", type("", (), {"player_fighters": []})
-                    ).player_fighters
-                    if hasattr(f, "name")
-                )
-                self._spawn_damage(ev.defender, is_player, ev.damage,
+            if ev.event_type == "attack" and ev.damage > 0 and ev.defender_uid:
+                is_player = ev.defender_uid in player_uids
+                self._spawn_damage(ev.defender_uid, is_player, ev.damage,
                                    is_crit=getattr(ev, "is_crit", False))
-                self._flash_damage(ev.defender, is_player)
+                self._flash_damage(ev.defender_uid, is_player)
 
             # Play sword sound on attack
             if ev.event_type == "attack" and ev.damage > 0:

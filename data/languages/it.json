@@ -246,6 +246,7 @@
   "view_leaderboard": "VISUALIZZA CLASSIFICA",
   "cloud_connected": "Collegato!",
   "cloud_failed": "Errore: {reason}",
+  "purchase_failed": "Acquisto non riuscito: {reason}",
   "cloud_uploaded": "Salvato nel cloud!",
   "cloud_loaded": "Caricato dal cloud!",
   "cloud_newer_available": "Salvataggio cloud più recente su un altro dispositivo — apri Cloud per scaricare",

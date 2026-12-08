@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """LoreScreen _StatsQuestsMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -90,7 +90,7 @@ class _StatsQuestsMixin:
             total_ach = len(ACHIEVEMENTS)
             _row(t("stat_row_achievements"), f"{unlocked} / {total_ach}")
             _row(t("stat_row_story_chapter"), engine.story_chapter)
-            _row(t("stat_row_expeditions_done"), len(engine.expedition_log))
+            _row(t("stat_row_expeditions_done"), engine.total_expeditions_completed)
             _row(t("battle_log_btn"), len(engine.battle_log))
 
     def _refresh_quests_grid(self):

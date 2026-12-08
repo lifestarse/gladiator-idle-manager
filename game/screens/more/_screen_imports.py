@@ -1,4 +1,4 @@
-# Build: 11
+# Build: 12
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.image import Image
@@ -7,6 +7,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.properties import StringProperty, BooleanProperty
 from kivy.metrics import dp, sp
 from kivy.core.window import Window
+from kivy.clock import Clock
 from game.base_screen import BaseScreen
 from game.widgets import AutoShrinkLabel, MinimalButton, BaseCard
 from game.diamonds import DIAMOND_BUNDLES
@@ -18,7 +19,7 @@ from game.ui_helpers import (
     _batch_fill_grid,
     bind_text_wrap,
 )
-from game.ads import ad_manager
+from game.ads import ad_manager, ADS_ENABLED
 from game.iap import iap_manager, PRODUCTS
 from game.cloud_save import cloud_save_manager
 from game.leaderboard import leaderboard_manager

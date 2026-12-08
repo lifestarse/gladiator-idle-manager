@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """CloudSaveManager _CloudIOMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _ssl_ctx
@@ -32,11 +32,21 @@ class _CloudIOMixin:
         return None
 
     def upload_save(self, save_data, on_done=None):
-        """Upload save to Drive appDataFolder."""
+        """Upload save to Drive appDataFolder.
+
+        An empty snapshot is refused: engine.save() returns {} while saving
+        is blocked after a failed load, and uploading that would replace the
+        cloud copy — the one backup the player could still recover from.
+        """
         if not self._initialized or not self._token:
-            self.last_sync_status = "Not connected"
+            self._set_status()
             if on_done:
                 on_done(False, "Not connected")
+            return
+        if not save_data:
+            _log.warning("[CloudSave] Refusing to upload an empty save")
+            if on_done:
+                on_done(False, "Empty save")
             return
 
         def _do_upload():
@@ -82,9 +92,8 @@ class _CloudIOMixin:
                     result = json.loads(resp.read().decode("utf-8"))
                     self._file_id = result.get("id")
 
-                ts = time.strftime("%H:%M:%S")
                 Clock.schedule_once(
-                    lambda dt: self._set_status(f"Saved {ts}"), 0
+                    lambda dt: self._set_status("cloud_uploaded"), 0
                 )
                 if on_done:
                     Clock.schedule_once(lambda dt: on_done(True, "Saved!"), 0)
@@ -93,7 +102,7 @@ class _CloudIOMixin:
                 err = str(exc)
                 _log.info("[CloudSave] Upload error: %s", exc)
                 Clock.schedule_once(
-                    lambda dt: self._set_status("Upload failed"), 0
+                    lambda dt, e=err: self._set_status("cloud_failed", reason=e), 0
                 )
                 if on_done:
                     Clock.schedule_once(lambda dt, e=err: on_done(False, e), 0)
@@ -124,9 +133,8 @@ class _CloudIOMixin:
                 resp = urlopen(req, timeout=30, context=_ssl_ctx)
                 data = json.loads(resp.read().decode("utf-8"))
 
-                ts = time.strftime("%H:%M:%S")
                 Clock.schedule_once(
-                    lambda dt: self._set_status(f"Loaded {ts}"), 0
+                    lambda dt: self._set_status("cloud_loaded"), 0
                 )
                 if on_done:
                     Clock.schedule_once(lambda dt, d=data: on_done(True, d), 0)
@@ -135,7 +143,7 @@ class _CloudIOMixin:
                 err = str(exc)
                 _log.info("[CloudSave] Download error: %s", exc)
                 Clock.schedule_once(
-                    lambda dt: self._set_status("Download failed"), 0
+                    lambda dt, e=err: self._set_status("cloud_failed", reason=e), 0
                 )
                 if on_done:
                     Clock.schedule_once(lambda dt, e=err: on_done(False, e), 0)

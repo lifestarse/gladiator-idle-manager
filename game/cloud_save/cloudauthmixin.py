@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """CloudSaveManager _CloudAuthMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log, _mask_email, classify_signin_error
@@ -36,19 +36,18 @@ class _CloudAuthMixin:
                 account = None
             if account is not None:
                 self.user_email = account.getEmail() or ""
-                # Show "Connecting..." while OAuth token is fetched — otherwise
-                # the More screen displays the stale "Not connected" default
-                # for several seconds during the background token fetch.
-                self.last_sync_status = "Connecting..."
+                # Clear any stale status while the OAuth token is fetched;
+                # "Connected" lands when the background fetch succeeds.
+                self._set_status()
                 # Get token in background (only uses GoogleAuthUtil — already loaded)
                 threading.Thread(
                     target=self._fetch_token, args=(account,), daemon=True
                 ).start()
             else:
-                self.last_sync_status = "Sign-in required"
+                self._set_status()
         except Exception as exc:
             _log.info("[CloudSave] Account check failed: %s", exc)
-            self.last_sync_status = "Sign-in required"
+            self._set_status()
 
     def _fetch_token(self, account, on_success=None, on_failure=None):
         """Get OAuth2 token (background thread — only uses pre-loaded classes)."""
@@ -67,14 +66,14 @@ class _CloudAuthMixin:
             # with UnboundLocalError below and on_auto_connected never fired.
             if on_success:
                 Clock.schedule_once(lambda dt: on_success(), 0)
-            Clock.schedule_once(lambda dt: self._set_status("Connected"), 0)
+            Clock.schedule_once(lambda dt: self._set_status("cloud_connected"), 0)
             if self.on_auto_connected:
                 Clock.schedule_once(lambda dt: self.on_auto_connected(), 0.5)
         except Exception as exc:
             err_key = classify_signin_error(exc)
             _log.info("[CloudSave] Token error (%s): %s", err_key, exc)
             Clock.schedule_once(
-                lambda dt: self._set_status("Token error"), 0
+                lambda dt, k=err_key: self._set_status(k), 0
             )
             if on_failure:
                 Clock.schedule_once(lambda dt: on_failure(err_key), 0)
@@ -119,7 +118,7 @@ class _CloudAuthMixin:
                 # the user retry.
                 self._sign_in_poll = None
                 self._signing_in = False
-                self._set_status("Sign-in cancelled")
+                self._set_status("cloud_err_cancelled")
                 if on_failure:
                     on_failure("cloud_err_cancelled")
 
@@ -136,7 +135,7 @@ class _CloudAuthMixin:
             self._signing_in = False
             err_key = classify_signin_error(exc)
             _log.info("[CloudSave] Sign-in error (%s): %s", err_key, exc)
-            self.last_sync_status = "Sign-in failed"
+            self._set_status(err_key)
             if on_failure:
                 on_failure(err_key)
 
@@ -150,7 +149,7 @@ class _CloudAuthMixin:
             self._token = None
             self._initialized = False
             self.user_email = ""
-            self.last_sync_status = "Sign-in required"
+            self._set_status()
             if on_done:
                 on_done()
             return
@@ -165,7 +164,7 @@ class _CloudAuthMixin:
         self._initialized = False
         self._file_id = None
         self.user_email = ""
-        self.last_sync_status = "Sign-in required"
+        self._set_status()
         if on_done:
             Clock.schedule_once(lambda dt: on_done(), 0)
 

@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """GameEngine _EconomyMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -46,7 +46,12 @@ class _EconomyMixin:
             return Result(False, t("not_found_err"), "not_found")
 
         if item_id == "name_change":
-            # Special: don't charge yet — UI will show popup, then call rename_fighter
+            # Special: don't charge yet — UI will show popup, then call
+            # rename_fighter (which charges). Refuse up front when the
+            # player cannot afford it, so the popup never opens for a
+            # rename that is bound to fail.
+            if self.diamonds < RENAME_COST_DIAMONDS:
+                return Result(False, t("not_enough_diamonds"), "not_enough_diamonds")
             return Result(True, "", "name_change")
 
         cost = self._diamond_item_cost(item)

@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """MoreScreen _HelpMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -52,15 +52,7 @@ class _HelpMixin:
     def _set_language(self, lang_code):
         """Switch language from the More tab: the app-wide sequence, then the
         parts only a mid-run switch needs."""
-        app = App.get_running_app()
-        app._apply_language_now(lang_code)
-        # Item names are baked into inventory + equipment when items are
-        # migrated, and save() does not migrate (see the engine.save note about
-        # detached UI references breaking upgrade-many-times), so a mid-run
-        # switch has to ask for it to see the new language on existing items.
-        app.engine._migrate_all_items()
-        app.engine.save()
-        # Reset the cached buy diamond cards so they rebuild with the new language
-        if hasattr(self, '_bundle_cards'):
-            self._bundle_cards = None
+        App.get_running_app()._apply_language_to_run(lang_code)
+        # The diamond bundle cards rebuild on their own: their cache is keyed
+        # by language (_IapMixin._refresh_diamond_bundles).
         self.refresh_more()

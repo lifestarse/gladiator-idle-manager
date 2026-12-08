@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Battle type definitions (enums, state dataclasses)."""
 from ._shared import *  # noqa: F401,F403
 
@@ -16,10 +16,17 @@ class BattleEvent:
     """Single event in the battle log (for animation)."""
     def __init__(self, event_type, attacker="", defender="", damage=0,
                  message="", is_kill=False, is_crit=False, is_boss=False,
-                 is_dodge=False, skill_type=""):
+                 is_dodge=False, skill_type="", attacker_uid=None,
+                 defender_uid=None):
         self.event_type = event_type
         self.attacker = attacker
         self.defender = defender
+        # id() of the attacking / defending unit object. Names are display
+        # text and repeat (a wave rolls several copies of one template, a
+        # renamed fighter can take any name), so the UI locates the unit's
+        # card — and decides which side it is on — by identity, not name.
+        self.attacker_uid = attacker_uid
+        self.defender_uid = defender_uid
         self.damage = damage
         self.message = message
         self.is_kill = is_kill

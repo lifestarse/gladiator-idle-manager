@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Attack resolution (_resolve_attack)."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -53,6 +53,7 @@ def _resolve_attack(attacker, defender, force_crit=False,
         ev = BattleEvent(
             "attack", attacker=attacker.name, defender=defender.name,
             damage=0, is_dodge=True,
+            attacker_uid=id(attacker), defender_uid=id(defender),
             message=t("battle_dodge", defender=defender.name, attacker=attacker.name),
         )
     else:
@@ -60,6 +61,7 @@ def _resolve_attack(attacker, defender, force_crit=False,
         ev = BattleEvent(
             "attack", attacker=attacker.name, defender=defender.name,
             damage=actual, is_crit=is_crit,
+            attacker_uid=id(attacker), defender_uid=id(defender),
             message=t(msg_key, attacker=attacker.name, defender=defender.name, dmg=_fn(actual)),
         )
     return ev, actual, is_crit

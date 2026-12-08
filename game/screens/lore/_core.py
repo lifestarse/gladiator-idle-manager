@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """LoreScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -16,8 +16,6 @@ class LoreScreen(BaseScreen, _LogsMixin, _StatsQuestsMixin, _DiamondsMixin, _Eve
     lore_tab = StringProperty("achievements")
 
     lore_subview = StringProperty("")       # "" = none, "blog_list", "blog_detail"
-
-    lore_back_text = StringProperty("")
 
     battle_log_count = StringProperty("")
 

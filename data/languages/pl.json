@@ -246,6 +246,7 @@
   "view_leaderboard": "ZOBACZ RANKING",
   "cloud_connected": "Połączono!",
   "cloud_failed": "Błąd: {reason}",
+  "purchase_failed": "Zakup nie powiódł się: {reason}",
   "cloud_uploaded": "Zapisano w chmurze!",
   "cloud_loaded": "Wczytano z chmury!",
   "cloud_newer_available": "Nowszy zapis w chmurze na innym urządzeniu — otwórz Chmurę, aby pobrać",

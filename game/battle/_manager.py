@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """BattleManager core — orchestrates turns and mixin phases."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -35,8 +35,12 @@ class BattleManager(_PlayerAttackPhaseMixin, _EnemyAttackPhaseMixin, _SupportPha
         from game.models import Enemy
         from game.data_loader import data_loader
         import random as _rand
-        # Use all preview enemies (already pre-spawned to match fighter count)
-        enemies = list(self.engine.preview_enemies)
+        # Use all preview enemies (already pre-spawned to match fighter count).
+        # A dead unit is never a valid opponent: a preview left over from a
+        # finished fight (e.g. an ON_BATTLE_END script starting the next
+        # battle before the arena re-spawned) would otherwise carry a killed
+        # boss in and turn a common fight into a free "boss" win.
+        enemies = [e for e in self.engine.preview_enemies if e.hp > 0]
         boss_revenge = any(getattr(e, 'is_boss', False) for e in enemies)
         # Fallback: if preview is empty or count mismatch, fill up
         num_enemies = max(1, len(fighters))

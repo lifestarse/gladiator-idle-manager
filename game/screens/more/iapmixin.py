@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """MoreScreen _IapMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -9,8 +9,12 @@ class _IapMixin:
         grid = self.ids.get("diamond_bundles_grid")
         if not grid:
             return
-        # Static data — build once, reuse forever
-        if getattr(self, '_bundle_cards', None):
+        # Static data — build once per language, reuse until it changes.
+        # Keyed by language so every switch path (More picker, pack fetch,
+        # cloud adopt) gets fresh card text without having to reset it.
+        lang = get_language()
+        if (getattr(self, '_bundle_cards', None)
+                and getattr(self, '_bundle_cards_lang', None) == lang):
             _batch_fill_grid(grid, self._bundle_cards)
             return
         cards = []
@@ -55,6 +59,7 @@ class _IapMixin:
             row.add_widget(buy_btn)
             cards.append(row)
         self._bundle_cards = cards
+        self._bundle_cards_lang = lang
         _batch_fill_grid(grid, cards)
 
     def buy_diamonds(self, bundle_id):
@@ -72,7 +77,7 @@ class _IapMixin:
             app.update_top_bar()
             if result.message:
                 app.show_toast(result.message)
-        iap_manager.purchase(bundle_id, on_success)
+        iap_manager.purchase(bundle_id, on_success, self._on_purchase_failed)
 
     def buy_remove_ads(self):
         engine = App.get_running_app().engine
@@ -81,7 +86,17 @@ class _IapMixin:
             ad_manager.hide_banner()
             engine.save_async()
             self.refresh_more()
-        iap_manager.purchase("remove_ads", on_success)
+        iap_manager.purchase("remove_ads", on_success, self._on_purchase_failed)
+
+    @staticmethod
+    def _on_purchase_failed(reason):
+        """Tell the player a purchase did not go through (billing offline,
+        product not loaded yet, cancelled, store error) instead of the Buy
+        button silently doing nothing. Billing callbacks can arrive off the
+        Kivy thread, so the toast is posted through the Clock."""
+        Clock.schedule_once(
+            lambda dt: App.get_running_app().show_toast(
+                t("purchase_failed", reason=reason)), 0)
 
     def restore_purchases(self):
         engine = App.get_running_app().engine

@@ -1,4 +1,4 @@
-# Build: 8
+# Build: 9
 """MoreScreen _CloudMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -37,18 +37,22 @@ class _CloudMixin:
             or len(getattr(engine, "fighters", [])) > 1
         )
 
-    def _adopt_cloud(self, engine, result):
-        """Replace local state with the downloaded cloud save and, from now
-        on, allow autosave to stream this device's progress back up. The
-        conscious-sync flag is persisted so auto-backup resumes on every
+    def _adopt_cloud(self, result):
+        """Replace local state with the downloaded cloud save (shared App
+        path, see GladiatorIdleApp.adopt_cloud_save) and report the outcome.
+        The conscious-sync flag is persisted so auto-backup resumes on every
         future launch without asking again."""
-        engine.load(data=result)
-        engine.cloud_sync_enabled = True
-        engine.save()
-        engine._ui_dirty = True
-        cloud_save_manager.enable_autosync_uploads()
+        adopted = App.get_running_app().adopt_cloud_save(result)
         self.refresh_more()
-        self.cloud_status = t("cloud_loaded")
+        self.cloud_status = t("cloud_loaded") if adopted else t("save_blocked_toast")
+
+    def _upload_blocked(self):
+        """True (and says so on the status line) while the local state may
+        not go to the cloud — see GladiatorIdleApp.local_state_uploadable."""
+        if App.get_running_app().local_state_uploadable():
+            return False
+        self.cloud_status = t("save_blocked_toast")
+        return True
 
     def _auto_sync_on_login(self):
         engine = App.get_running_app().engine
@@ -62,17 +66,20 @@ class _CloudMixin:
                 # untouched (autosync stays off, so local won't stream up
                 # over the cloud either).
                 if not self._has_local_progress(engine):
-                    self._adopt_cloud(engine, result)
+                    self._adopt_cloud(result)
                 else:
                     self._confirm_action(
                         t("confirm_load_from_cloud"),
-                        lambda r=result: self._adopt_cloud(engine, r),
+                        lambda r=result: self._adopt_cloud(r),
                     )
                     self.cloud_status = t("signed_in_as",
                                           email=cloud_save_manager.user_email)
             elif not success and result == "No cloud save found":
                 # No cloud save yet — creating one from local is not an
-                # overwrite, so it's safe to seed it and start syncing up.
+                # overwrite, so it's safe to seed it and start syncing up
+                # (unless the local state is a stand-in after a failed load).
+                if self._upload_blocked():
+                    return
                 engine.cloud_sync_enabled = True
                 cloud_save_manager.enable_autosync_uploads()
                 save_data = engine.save()  # persist the flag + get the dict
@@ -99,6 +106,8 @@ class _CloudMixin:
 
     def _do_cloud_upload(self):
         engine = App.get_running_app().engine
+        if self._upload_blocked():
+            return
         # Explicit user action → this device owns the cloud from now on,
         # so persist the decision and let autosave keep it in sync.
         engine.cloud_sync_enabled = True
@@ -116,7 +125,6 @@ class _CloudMixin:
         )
 
     def _do_cloud_download(self):
-        engine = App.get_running_app().engine
         self.cloud_status = t("download") + "..."
         def on_done(success, result):
             if success and isinstance(result, dict):
@@ -125,7 +133,7 @@ class _CloudMixin:
                 # unreliably on Android, so the app just closed after a
                 # successful download. _adopt_cloud refreshes the UI live
                 # (same path the login flow already uses).
-                self._adopt_cloud(engine, result)
+                self._adopt_cloud(result)
             else:
                 self.cloud_status = t("cloud_failed", reason=result)
         cloud_save_manager.download_save(on_done)

@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """ArenaScreen _EffectsMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m  # underscore names skipped by star-import
@@ -19,7 +19,7 @@ _BANNER_BG_ALPHA = 0.96
 
 
 class _EffectsMixin:
-    def _find_unit_view(self, unit_name, is_player):
+    def _find_unit_view(self, unit_uid, is_player):
         """Locate the currently-visible ArenaUnitCardView for a unit, or None.
 
         RecycleView pool recycles widgets on scroll, so we can't cache a
@@ -30,11 +30,11 @@ class _EffectsMixin:
         rv_id = "battle_fighters_rv" if is_player else "battle_enemies_rv"
         rv = self.ids.get(rv_id)
         role = "fighter" if is_player else "enemy"
-        return find_arena_view_by_name(rv, unit_name, role=role)
+        return find_arena_view_by_uid(rv, unit_uid, role=role)
 
-    def _flash_damage(self, defender_name, is_player):
+    def _flash_damage(self, defender_uid, is_player):
         """Flash the HP bar of a damaged unit + shake the card."""
-        widget = self._find_unit_view(defender_name, is_player)
+        widget = self._find_unit_view(defender_uid, is_player)
         if widget is None:
             return
         flash_hp_bar(widget)
@@ -80,9 +80,9 @@ class _EffectsMixin:
                 Animation(opacity=0, duration=_TICKER_FADE))
         anim.start(lbl)
 
-    def _spawn_damage(self, defender_name, is_player, damage, is_crit=False):
+    def _spawn_damage(self, defender_uid, is_player, damage, is_crit=False):
         """Float a damage number just above the defender's card."""
-        widget = self._find_unit_view(defender_name, is_player)
+        widget = self._find_unit_view(defender_uid, is_player)
         arena = self.ids.get("arena_zone")
         if widget is None or arena is None:
             return

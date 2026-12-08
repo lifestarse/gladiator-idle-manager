@@ -246,6 +246,7 @@
   "view_leaderboard": "VOIR LE CLASSEMENT",
   "cloud_connected": "Connecté !",
   "cloud_failed": "Échec : {reason}",
+  "purchase_failed": "Échec de l'achat : {reason}",
   "cloud_uploaded": "Enregistré dans le nuage !",
   "cloud_loaded": "Chargé depuis le nuage !",
   "cloud_newer_available": "Sauvegarde cloud plus récente sur un autre appareil — ouvrez Cloud pour télécharger",

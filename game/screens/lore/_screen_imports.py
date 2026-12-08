@@ -1,4 +1,4 @@
-# Build: 12
+# Build: 13
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.popup import Popup
@@ -11,6 +11,7 @@ from game.models import fmt_num, SHARD_TIERS
 from game.theme import *
 from game.theme import popup_color
 from game.localization import t
+from game.constants import FIGHTER_NAME_MAX_LEN
 from game.achievements import ACHIEVEMENTS
 from game.story import STORY_CHAPTERS
 from game.ui_helpers import (

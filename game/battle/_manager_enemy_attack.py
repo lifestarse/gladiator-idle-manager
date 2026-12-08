@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """BattleManager _EnemyAttackPhaseMixin."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fn
@@ -30,6 +30,7 @@ class _EnemyAttackPhaseMixin:
         events.append(BattleEvent(
             "attack", attacker=defender.name, defender=attacker.name,
             damage=actual,
+            attacker_uid=id(defender), defender_uid=id(attacker),
             message=t("battle_counter", defender=defender.name,
                       attacker=attacker.name, dmg=_fn(actual))))
         if attacker.hp <= 0:
@@ -79,6 +80,7 @@ class _EnemyAttackPhaseMixin:
         tgt_ss.dodge_next_attack = False
         events.append(BattleEvent("attack", attacker=enemy.name,
             defender=target.name, damage=0, is_dodge=True,
+            attacker_uid=id(enemy), defender_uid=id(target),
             message=t("battle_shadowstep_dodge", defender=target.name, attacker=enemy.name)))
         self._apply_dodge_counter(target, enemy, events)
         return True
@@ -115,6 +117,7 @@ class _EnemyAttackPhaseMixin:
                 ev = BattleEvent(
                     "attack", attacker=enemy.name, defender=target.name,
                     damage=actual, is_crit=is_crit,
+                    attacker_uid=id(enemy), defender_uid=id(target),
                     message=t(msg_key, attacker=enemy.name, defender=target.name, dmg=_fn(actual)),
                 )
             events.append(ev)

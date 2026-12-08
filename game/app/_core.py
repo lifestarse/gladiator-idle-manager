@@ -1,4 +1,4 @@
-# Build: 14
+# Build: 15
 """GladiatorIdleApp core."""
 from game.app._shared import *  # noqa: F401,F403
 from game.app._shared import _log
@@ -9,8 +9,6 @@ from game.app.applocalemixin import _AppLocaleMixin
 
 class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
     bg_dark = ListProperty(BG_DARK)
-
-    bg_card = ListProperty(BG_CARD)
 
     bg_elevated = ListProperty(BG_ELEVATED)
 
@@ -316,12 +314,10 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
                 # Fresh install with nothing to lose → adopt the cloud and
                 # persist that this device is now synced.
                 if resolve_auto_sync(engine, result) == "load":
-                    engine.load(data=result)
-                    engine.cloud_sync_enabled = True
-                    engine.save()
-                    engine._ui_dirty = True
-                    cloud_save_manager.enable_autosync_uploads()
-                    _log.info("[CloudSave] First launch — adopted cloud save")
+                    if self.adopt_cloud_save(result):
+                        _log.info("[CloudSave] First launch — adopted cloud save")
+                    else:
+                        _log.warning("[CloudSave] First launch — cloud save could not be applied")
                 elif synced:
                     # Returning device that already owns the cloud. Never
                     # auto-load (that was the rollback bug) and never blindly
@@ -352,6 +348,46 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
                     _log.info("[CloudSave] No cloud save; awaiting explicit sync")
         cloud_save_manager.download_save(on_done)
 
+    def adopt_cloud_save(self, data):
+        """Replace local state with a downloaded cloud save and, from now on,
+        let autosave stream this device's progress back up.
+
+        The one adopt path — the silent first-launch sync and the More
+        screen's login / Download flows all come here. Returns False when
+        the save could not be applied: the engine then holds a stand-in
+        state with saving blocked, so sync is NOT armed (it would push that
+        stand-in over the real cloud copy) and the player is told saving
+        is off.
+        """
+        engine = self.engine
+        prev_lang = get_requested_language()
+        if not engine.load(data=data):
+            engine._ui_dirty = True
+            engine._notify_save_issue("save_blocked_toast")
+            return False
+        engine.cloud_sync_enabled = True
+        engine.save()
+        engine._ui_dirty = True
+        cloud_save_manager.enable_autosync_uploads()
+        self._refresh_language_after_load(prev_lang)
+        return True
+
+    def local_state_uploadable(self):
+        """False while saving is blocked after a failed load: the in-memory
+        state is then a fresh / half-applied stand-in, and putting it in the
+        cloud would destroy the real save there. Every upload path asks."""
+        return not getattr(self.engine, "_load_failed", False)
+
+    def _cloud_autosync_allowed(self):
+        """Gate for automatic (not user-initiated) cloud uploads: signed in,
+        the user consciously synced this device, and the local state is a
+        real save. Being signed in is NOT consent: an unconditional upload
+        let a fresh/lesser local save overwrite a real cloud save and
+        permanently destroy progress."""
+        return (cloud_save_manager.is_connected
+                and cloud_save_manager.autosync_uploads
+                and self.local_state_uploadable())
+
     def _idle_tick(self, dt):
         self.engine.idle_tick(dt)
         # Drain notification queue
@@ -378,11 +414,7 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
         # Main-thread stall was the ~100-300ms CPU spike every 30s once the
         # battle_log grew past a few hundred KB.
         self.engine.save_async()
-        # Only stream to the cloud once the user has consciously synced this
-        # device. Being signed in is NOT consent: an unconditional upload
-        # here let a fresh/lesser local save overwrite a real cloud save
-        # every 30s and permanently destroy progress.
-        if cloud_save_manager.is_connected and cloud_save_manager.autosync_uploads:
+        if self._cloud_autosync_allowed():
             cloud_save_manager.upload_save(self.engine._build_save_data())
 
     def on_pause(self):
@@ -394,5 +426,7 @@ class GladiatorIdleApp(App, _AppNavMixin, _AppUiMixin, _AppLocaleMixin):
 
     def on_stop(self):
         save_data = self.engine.save()
-        if cloud_save_manager.is_connected:
+        # Same consent + integrity gate as _auto_save: a device the user
+        # never synced must not overwrite the cloud on exit either.
+        if self._cloud_autosync_allowed():
             cloud_save_manager.upload_save(save_data)

@@ -246,6 +246,7 @@
   "view_leaderboard": "VER RANKING",
   "cloud_connected": "¡Conectado!",
   "cloud_failed": "Error: {reason}",
+  "purchase_failed": "La compra ha fallado: {reason}",
   "cloud_uploaded": "¡Guardado en la nube!",
   "cloud_loaded": "¡Cargado desde la nube!",
   "cloud_newer_available": "Guardado en la nube más reciente en otro dispositivo — abre Nube para descargar",

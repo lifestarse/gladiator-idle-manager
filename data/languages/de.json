@@ -246,6 +246,7 @@
   "view_leaderboard": "BESTENLISTE ANZEIGEN",
   "cloud_connected": "Verbunden!",
   "cloud_failed": "Fehlgeschlagen: {reason}",
+  "purchase_failed": "Kauf fehlgeschlagen: {reason}",
   "cloud_uploaded": "In der Cloud gespeichert!",
   "cloud_loaded": "Aus der Cloud geladen!",
   "cloud_newer_available": "Neuerer Cloud-Spielstand auf einem anderen Gerät — zum Laden Cloud öffnen",

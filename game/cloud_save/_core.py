@@ -1,9 +1,10 @@
-# Build: 5
+# Build: 6
 """CloudSaveManager core."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log
 from .cloudauthmixin import _CloudAuthMixin
 from .cloudiomixin import _CloudIOMixin
+from game.localization import t
 
 
 def resolve_auto_sync(engine, cloud_data) -> str:
@@ -32,7 +33,11 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
         self._file_id = None
         self._initialized = False
         self._signing_in = False
-        self.last_sync_status = "Not connected"
+        # Sync status as a localization key + format params, rendered in the
+        # current language by status_text(). A raw English string here used
+        # to overwrite the More screen's localized status on every refresh.
+        self._status_key = None
+        self._status_params = {}
         self.user_email = ""
         self._java = {}
         self._gso = None
@@ -50,7 +55,7 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
         """Load Google classes and try silent sign-in (all on main thread).
         Deferred to avoid crash during app startup."""
         if platform != "android":
-            self.last_sync_status = "Desktop mode"
+            self._set_status("cloud_err_unavailable")
             return False
         # Defer init to next frame to avoid crash during startup
         Clock.schedule_once(self._deferred_init, 1.0)
@@ -85,7 +90,7 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
             self._check_existing_account()
         except Exception as exc:
             _log.info("[CloudSave] Google Play Services not available: %s", exc)
-            self.last_sync_status = "Not available"
+            self._set_status("cloud_err_unavailable")
 
     def enable_autosync_uploads(self):
         """Arm continuous autosave→cloud uploads. Call ONLY from a path
@@ -93,8 +98,17 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
         cloud save, kept-and-uploaded local, or hit the manual buttons)."""
         self.autosync_uploads = True
 
-    def _set_status(self, status):
-        self.last_sync_status = status
+    def _set_status(self, key=None, **params):
+        """Record the sync status. `key` is a localization key (None = no
+        status to show); `params` fill its placeholders."""
+        self._status_key = key
+        self._status_params = params
+
+    def status_text(self):
+        """The current sync status in the active language ("" if none)."""
+        if not self._status_key:
+            return ""
+        return t(self._status_key, **self._status_params)
 
     def _api_headers(self):
         return {"Authorization": f"Bearer {self._token}"}

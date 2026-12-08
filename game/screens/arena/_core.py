@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """ArenaScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -75,7 +75,8 @@ class ArenaScreen(BaseScreen, _BattleFlowMixin, _HealMixin, _EnemyPopupMixin, _E
         # Wire up tap callbacks once per entry — ArenaUnitCardView uses these
         # to dispatch taps without holding a back-ref to this screen instance.
         _arena_callbacks['fighter_tap'] = self._open_fighter_detail
-        _arena_callbacks['enemy_tap'] = self._show_enemy_popup_by_name
+        _arena_callbacks['enemy_tap'] = self._show_enemy_popup_by_index
+        self._sync_enemy_to_mode()
         self.refresh_ui()
         self._check_tutorial()
         self._check_pending_reset()
@@ -213,14 +214,16 @@ class ArenaScreen(BaseScreen, _BattleFlowMixin, _HealMixin, _EnemyPopupMixin, _E
             enemies_list = list(engine.preview_enemies)
             heal_callback = self._heal_all_outside
 
-        # Map fighter name → roster index for tap dispatch.
+        # Map fighter identity → roster index for tap dispatch. Keyed by
+        # id(), not name: names repeat (hire rolls, diamond renames), and a
+        # name map sent every same-named card to the last such fighter.
         # Built once per refresh instead of per-card with list.index() (O(N²)).
-        roster_idx_by_name = {f.name: i for i, f in enumerate(engine.fighters)}
+        roster_idx_by_uid = {id(f): i for i, f in enumerate(engine.fighters)}
 
         fighters_rv.data = [
             _fighter_to_arena_data(
                 f,
-                roster_index=roster_idx_by_name.get(f.name, -1),
+                roster_index=roster_idx_by_uid.get(id(f), -1),
                 skill_text=self._get_skill_text(f),
             )
             for f in fighters_list

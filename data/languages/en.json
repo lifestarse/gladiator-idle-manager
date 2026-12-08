@@ -246,6 +246,7 @@
   "view_leaderboard": "VIEW LEADERBOARD",
   "cloud_connected": "Connected!",
   "cloud_failed": "Failed: {reason}",
+  "purchase_failed": "Purchase failed: {reason}",
   "cloud_uploaded": "Saved to cloud!",
   "cloud_loaded": "Loaded from cloud!",
   "cloud_newer_available": "Newer cloud save on another device — open Cloud to download",
