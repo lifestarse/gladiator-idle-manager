@@ -251,28 +251,28 @@
                     variant: "secondary" if root.is_fighting else "primary"
                     btn_color: theme.BTN_FIGHT
                     disabled: not root.is_fighting and not root.has_available_fighters
-                    font_size: "11sp"
+                    font_size: 11
                     on_press: root.toggle_auto_battle()
                 MinimalButton:
                     text: (app.lbl_common if root.arena_mode == "boss" else app.lbl_boss) if app.unlocked.get("arena_boss", True) else app.lbl_locked_lv.format(n=app.unlock_level("arena_boss"))
                     variant: "secondary"
                     btn_color: (theme.BTN_PRIMARY if root.arena_mode == "boss" else theme.ACCENT_PURPLE) if app.unlocked.get("arena_boss", True) else theme.TEXT_MUTED
                     disabled: root.is_fighting
-                    font_size: "11sp"
+                    font_size: 11
                     on_press: root.toggle_arena_mode()
                 MinimalButton:
                     text: root.speed_text
                     variant: "ghost"
                     btn_color: theme.ACCENT_CYAN
                     size_hint_x: 0.55
-                    font_size: "11sp"
+                    font_size: 11
                     on_press: root.cycle_battle_speed()
                 MinimalButton:
                     text: app.lbl_skip
                     variant: "primary" if root.is_fighting else "ghost"
                     btn_color: theme.ACCENT_GOLD if root.is_fighting else theme.TEXT_SECONDARY
                     text_color: theme.BG_DARK if root.is_fighting else theme.TEXT_SECONDARY
-                    font_size: "11sp"
+                    font_size: 11
                     on_press: root.skip_battle()
 # ============================================================
 #  ROSTER (SQUAD)

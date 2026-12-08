@@ -1,4 +1,4 @@
-# Build: 12
+# Build: 13
 """ScriptsScreen + ScriptEditorScreen.
 
 Layout shell (background, TopBar, top toolbar buttons, separator,
@@ -150,6 +150,7 @@ class ScriptsScreen(BaseScreen, _SaveDebounceMixin):
     scripts_tab = StringProperty("all")
 
     def on_pre_enter(self, *args):
+        super().on_pre_enter(*args)
         self._update_top_bar()
         self._build()
 
@@ -491,6 +492,7 @@ class ScriptEditorScreen(BaseScreen, _SaveDebounceMixin):
         self._snapshot_clock = None
 
     def on_pre_enter(self, *args):
+        super().on_pre_enter(*args)
         # Each visit to the editor starts a fresh undo session. Editing
         # program A then switching to program B and undoing should NOT
         # undo back into A — that would be confusing.

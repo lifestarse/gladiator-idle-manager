@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """_ActionsBuildMixin — fighter detail action buttons (train/skills/perks/etc).
 
 Split from fighterbuildmixin.py to keep both files under the 10KB src
@@ -33,7 +33,7 @@ class _ActionsBuildMixin:
             btn.text = t("train_btn", lv=fighter.level + 1, cost=fmt_num(cost))
             btn.btn_color = ACCENT_GOLD if can_train else BTN_DISABLED
             btn.text_color = BG_DARK if can_train else TEXT_MUTED
-            self.gold_text = fmt_num(engine.gold)
+            self._update_top_bar()
 
         def _step():
             result = engine.upgrade_gladiator(fighter_idx)

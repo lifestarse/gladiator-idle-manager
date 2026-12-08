@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.properties import StringProperty, ListProperty, BooleanProperty
@@ -61,5 +61,10 @@ class ExpeditionScreen(BaseScreen):
         refresh_expedition_grid(self)
 
     def send(self, fighter_idx, expedition_id):
-        App.get_running_app().engine.send_on_expedition(fighter_idx, expedition_id)
+        app = App.get_running_app()
+        result = app.engine.send_on_expedition(fighter_idx, expedition_id)
+        # Both outcomes need a word: a refusal (all slots busy, level too
+        # low) would otherwise just close the popup with nothing happening.
+        if result.message:
+            app.show_toast(result.message)
         self.refresh_expeditions()

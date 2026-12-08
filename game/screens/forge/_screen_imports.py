@@ -1,4 +1,4 @@
-# Build: 43
+# Build: 44
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.popup import Popup
@@ -28,7 +28,7 @@ from game.ui_helpers import (
     bind_text_wrap,
     show_item_stats_popup,
 )
-from game.screens.shared import _safe_clear, _safe_rebind
+from game.screens.shared import _safe_clear
 
 BC = BaseCard  # short alias used in _build_upgrade_comparison_card
 

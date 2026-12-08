@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """ui_helpers._layouts — grid batching, rebuild-cache keys, tap binding."""
 from kivy.clock import Clock
 
@@ -11,10 +11,14 @@ _HOLD_REPEAT_DELAY = 0.35
 _HOLD_REPEAT_INTERVAL = 0.10
 
 
-def _invalidate_grid_cache(grid):
-    """Wipe every _*_key cache stored on a grid widget."""
+def _invalidate_grid_cache(grid, keep=None):
+    """Wipe every _*_key cache stored on a grid widget.
+
+    keep: name of one key attribute to leave alone — the key the caller has
+    just recorded for the content it is about to put into the grid.
+    """
     for attr in list(vars(grid)):
-        if attr.endswith('_key'):
+        if attr.endswith('_key') and attr != keep:
             setattr(grid, attr, None)
 
 
@@ -42,43 +46,45 @@ def _needs_rebuild(obj, key_attr, new_key, require_children=False):
     return True
 
 
+# Height tracking: every content grid declares `height: self.minimum_height`
+# in kv, and GridLayout already coalesces N add_widget() calls into one
+# layout pass through its Clock trigger. The helpers below therefore never
+# (un)bind minimum_height themselves — grid.setter('height') returns a new
+# partial on every call, so such an unbind never matched and each call only
+# piled up another observer.
+
+
 @contextmanager
 def grid_batch(grid):
-    """Context manager: unbinds minimum_height during widget adds, rebinds after.
+    """Context manager for rebuilding a grid's content in place.
+
+    Drops the grid's rebuild keys on entry (its content is about to change).
     Usage:
         with grid_batch(grid):
             grid.clear_widgets()
             grid.add_widget(...)
     """
     _invalidate_grid_cache(grid)
-    grid.unbind(minimum_height=grid.setter('height'))
-    try:
-        yield grid
-    finally:
-        grid.height = grid.minimum_height
-        grid.bind(minimum_height=grid.setter('height'))
+    yield grid
 
 
-def _batch_fill_grid(grid, widgets):
-    """Add widgets to grid with only one layout pass instead of N.
+def _batch_fill_grid(grid, widgets, keep_key=None):
+    """Replace the grid's children with *widgets*.
 
-    Unbinds the minimum_height→height KV rule before the loop so that
-    each add_widget() does NOT trigger a full layout recalculation.
-    Sets height once at the end, then rebinds.
     Skips reparenting if widgets are already the grid's children.
+    keep_key: the _*_key attribute the caller just recorded (via
+    _needs_rebuild) for exactly this content; every other key on the grid
+    describes content that is being replaced and is wiped.
     """
     if (grid.children and len(grid.children) == len(widgets)
             and all(a is b for a, b in zip(reversed(grid.children), widgets))):
         return
-    _invalidate_grid_cache(grid)
-    grid.unbind(minimum_height=grid.setter('height'))
+    _invalidate_grid_cache(grid, keep=keep_key)
     grid.clear_widgets()
     for w in widgets:
         if w.parent:
             w.parent.remove_widget(w)
         grid.add_widget(w)
-    grid.height = grid.minimum_height
-    grid.bind(minimum_height=grid.setter('height'))
 
 
 def bind_hold_repeat(btn, on_step, on_finish=None,

@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Widgets — MinimalBar, FloatingText."""
 from ._imports import *  # noqa: F401,F403
 
@@ -13,6 +13,10 @@ class MinimalBar(Widget):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        # value= from kwargs is applied inside super().__init__, before the
+        # value→_animate bind below exists: start the fill at that value
+        # instead of the class default (a full bar).
+        self._display_value = self.value
         with self.canvas:
             self._bg_color = Color(*self.bg_color)
             self._bg_rect = Rectangle(pos=self.pos, size=self.size)

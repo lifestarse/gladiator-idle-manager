@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """RosterScreen core — lifecycle + small methods."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _roster_callbacks, _perk_callbacks  # underscore names skipped by `import *`
@@ -101,17 +101,6 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
         self._update_top_bar()
         deaths = engine.total_deaths
         self.graveyard_text = t("fallen", n=deaths) if deaths > 0 else ""
-        # Fast path: skip if fighters haven't changed
-        roster_key = tuple(
-            (f.name, f.level, f.hp, f.alive, f.injury_count, f.on_expedition,
-             f.is_active, f.attack, i == engine.active_fighter_idx,
-             f.stamina, f.fatigue)
-            for i, f in enumerate(engine.fighters)
-        )
-        hire_affordable = engine.gold >= engine.hire_cost
-        full_key = (roster_key, hire_affordable, self.roster_tab)
-        if not self._needs_rebuild(self, '_roster_key', full_key):
-            return
 
         def _in_active_tab(f):
             return f.alive and f.is_active
@@ -127,7 +116,7 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
         # Sort: living before dead, then by combat power (attack) desc.
         visible.sort(key=lambda pair: (not pair[1].alive, -pair[1].attack))
 
-        self.gladiators_data = [
+        rows = [
             {
                 "name": f.name, "level": f.level,
                 "fighter_class": f.fighter_class,
@@ -154,6 +143,7 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
             }
             for i, f in visible
         ]
+        hire_affordable = engine.gold >= engine.hire_cost
         self.hire_cost_text = t("recruit_btn", cost=fmt_num(engine.hire_cost))
         self.hire_enabled = "true" if hire_affordable else "false"
         heal_cost = engine.heal_all_injuries_cost()
@@ -162,6 +152,13 @@ class RosterScreen(BaseScreen, _HireMixin, _InjuriesMixin, _FighterDetailMixin, 
         self.heal_all_text = t("heal_all_injuries_cost", cost=fmt_num(heal_cost)) if has_injuries else t("heal_all_injuries")
         self.heal_all_enabled = "true" if can_afford else "false"
         self.has_injuries = "true" if has_injuries else "false"
+        # Building the rows is cheap; pushing them into the RecycleView is
+        # not. The rows themselves are the cache key, so the key can never
+        # miss a field the cards show (a hand-picked tuple did: DEF/HP from
+        # vitality points, kills, perk points).
+        if not self._needs_rebuild(self, '_roster_key', rows):
+            return
+        self.gladiators_data = rows
         refresh_roster_grid(self)
 
     def upgrade(self, index):

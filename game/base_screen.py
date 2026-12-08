@@ -1,30 +1,37 @@
-# Build: 9
+# Build: 10
 """BaseScreen — unified base class for all game screens."""
 
 from kivy.uix.screenmanager import Screen
-from kivy.properties import StringProperty
 from kivy.app import App
-from game.models import fmt_num
 from game.ui_helpers import _invalidate_grid_cache, _needs_rebuild as _needs_rebuild_impl
 
 
 class BaseScreen(Screen):
     """Common base for Arena, Roster, Forge, Expedition, Lore, More screens.
 
-    Provides shared top-bar properties (gold, diamonds) and
-    a single _update_top_bar() method so every screen doesn't duplicate
-    the same lines.
+    Provides a single _update_top_bar() method so every screen doesn't
+    duplicate the same lines, and owns the lifetime of the screen's
+    rebuild-cache keys (see _invalidate_all_caches).
     """
 
-    gold_text = StringProperty("0")
-    diamond_text = StringProperty("0")
-
     def _update_top_bar(self):
-        self._invalidate_all_caches()
-        engine = App.get_running_app().engine
-        self.gold_text = fmt_num(engine.gold)
-        self.diamond_text = fmt_num(engine.diamonds)
+        """Repaint the shared TopBar (gold / diamonds live on the App).
+
+        Must not touch the screen's rebuild caches: every refresh_* calls
+        this first, so wiping the keys here would defeat every
+        _needs_rebuild fast path on every tick.
+        """
         App.get_running_app().update_top_bar()
+
+    def on_pre_enter(self, *args):
+        """Entering a screen drops its rebuild caches.
+
+        While the screen was hidden the engine (and possibly the language)
+        changed in ways its keys do not encode, so the first refresh after
+        entry must rebuild from scratch. Subclasses overriding this must
+        call super().
+        """
+        self._invalidate_all_caches()
 
     def refresh(self):
         """Redraw this screen from engine state — the per-tick entry point.
@@ -43,13 +50,14 @@ class BaseScreen(Screen):
         return False
 
     def _invalidate_all_caches(self):
-        """Wipe all _*_key caches on self and all grid children."""
+        """Wipe all _*_key caches on self and on every widget with a kv id.
+
+        Grids keep their own keys (e.g. lore_grid._dshop_key), so walking
+        self.ids covers them without a hand-maintained list of grid ids.
+        """
         _invalidate_grid_cache(self)
-        for grid_id in ('forge_grid', 'lore_grid', 'exp_grid', 'arena_grid',
-                        'roster_rv', 'enemy_detail_grid', 'fighter_detail_grid'):
-            grid = self.ids.get(grid_id)
-            if grid:
-                _invalidate_grid_cache(grid)
+        for widget in self.ids.values():
+            _invalidate_grid_cache(widget)
 
     def _get_grid(self, grid_id):
         return self.ids.get(grid_id)

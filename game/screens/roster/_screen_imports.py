@@ -1,4 +1,4 @@
-# Build: 34
+# Build: 35
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
@@ -29,7 +29,7 @@ from game.ui_helpers import (
     bind_hold_repeat,
     make_styled_popup,
 )
-from game.screens.shared import _safe_clear, _safe_rebind
+from game.screens.shared import _safe_clear
 
 
 # Star-imports skip underscore names. Build __all__ dynamically from

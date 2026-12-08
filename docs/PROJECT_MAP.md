@@ -69,7 +69,7 @@ main.py (тонкий shim)
 - **more/** — настройки: `cloudmixin` (Google вход/синк), `iapmixin` (бандлы), `leaderboardmixin`, `helpmixin`.
 - **scripts/** — визуальный блочный редактор скриптов: `_core` (`ScriptsScreen` — список программ; `ScriptEditorScreen` — дерево AST-блоков, undo/redo 50 снапшотов, debounced save), `cells.py` (инлайн-редактирование «пилюль»), `popups.py` (палитра блоков, шаблоны, импорт/экспорт, онлайн-библиотека), `blocks.py` (текстовые представления узлов).
 - **expedition.py** — экспедиции/охоты, тик миссий 1с.
-- `base_screen.py` — общий предок (топбар, `on_back_pressed`, инвалидация кэшей) • `screens/shared.py` — `SCREEN_ORDER`, `_safe_clear/_safe_rebind`, звук.
+- `base_screen.py` — общий предок (топбар, `on_back_pressed`, инвалидация кэшей) • `screens/shared.py` — `SCREEN_ORDER`, `_safe_clear`, звук.
 
 ### game/ui_helpers/ (21) — доменные билдеры контента
 Билдеры `build_*`/`refresh_*_grid`, RecycleView-viewclass'ы и адаптеры «игровой объект → dict для RV»: `_roster_cell`/`_roster_grid`, `_forge`/`_forge_cell`, `_inventory_cell`, `_arena_cell`, `_combat_cards`/`_combat_animations`, `_perks_cells`, `_event_log_cell`/`_battle_log_cell`, `_detail_cells`, `_expedition`, `_lore`, `_diamond`, `_shop`, `_item_card`, `_language_picker` (единый виджет выбора/скачивания языка — первый запуск и «Ещё»), `_layouts` (grid_batch, long-tap), `_widgets` (фабрики), `_imports` (общий импорт-блок). `__init__.py` реэкспортит всё — внешние импорт-пути стабильны.

@@ -1,8 +1,7 @@
-# Build: 5
+# Build: 6
 import logging
 
 from kivy.app import App
-from kivy.clock import Clock
 from game.ui_helpers import _invalidate_grid_cache
 
 _log = logging.getLogger(__name__)
@@ -12,18 +11,14 @@ _DEFAULT_SOUND_VOLUME = 1.0
 
 
 def _safe_clear(grid):
-    """Unbind minimum_height before clearing, schedule rebind on next frame."""
+    """Empty a content grid and drop the rebuild keys cached on it.
+
+    Height follows the grid's kv rule `height: self.minimum_height`; see
+    the note above grid_batch in game/ui_helpers/_layouts.py for why this
+    no longer (un)binds minimum_height itself.
+    """
     _invalidate_grid_cache(grid)
-    grid.unbind(minimum_height=grid.setter('height'))
     grid.clear_widgets()
-    grid.height = 0
-    Clock.schedule_once(lambda dt: _safe_rebind(grid), 0)
-
-
-def _safe_rebind(grid):
-    """Rebind minimum_height after all widgets are added."""
-    grid.height = grid.minimum_height
-    grid.bind(minimum_height=grid.setter('height'))
 
 
 # --- Sword hit sound ---
