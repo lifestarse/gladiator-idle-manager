@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """ScriptManager _ManagerPersistMixin — save dicts, import/export, example seeding."""
 from __future__ import annotations
 import json
@@ -20,9 +20,9 @@ SEEDED_TEMPLATE_IDS = ("t1", "t2")
 # What Program.from_dict raises on a program dict it can't build: unknown node
 # kind / trigger / out-of-range field (ValueError), missing key (KeyError),
 # wrong JSON shape (TypeError / AttributeError), pathological nesting
-# (RecursionError).
+# (RecursionError), int(inf) from JSON Infinity / 1e999 (OverflowError).
 _PROGRAM_BUILD_ERRORS = (ValueError, KeyError, TypeError, AttributeError,
-                         RecursionError)
+                         OverflowError, RecursionError)
 
 
 def _parse_json(text: str):

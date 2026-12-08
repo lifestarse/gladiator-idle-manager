@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Regression tests for the scripting-core audit (2026-12).
 
 Each test names the audit finding it pins.
@@ -240,6 +240,27 @@ def test_deeply_nested_import_returns_error(method):
     text = "[" * 100_000 + "]" * 100_000
     err = getattr(ScriptManager(), method)(text)
     assert err and "invalid JSON" in err
+
+
+# ---------- review: JSON Infinity must not escape the builders ----------
+
+def _inf_program_text() -> str:
+    d = Program("bad").to_dict()
+    d["tick_interval"] = "@INF@"
+    return json.dumps(d).replace('"@INF@"', "Infinity")
+
+
+def test_infinity_tick_interval_import_returns_error():
+    text = _inf_program_text()
+    assert ScriptManager().import_program_json(text)
+    assert ScriptManager().import_all_json("[" + text + "]")
+
+
+def test_infinity_tick_interval_is_kept_unparsed_and_others_load():
+    bad = json.loads(_inf_program_text())
+    m = ScriptManager.from_dict({"programs": [Program("ok").to_dict(), bad]})
+    assert [p.name for p in m.programs] == ["ok"]
+    assert bad in m._unparsed_programs
 
 
 # ---------- scripting-core#10: vocabulary labels ----------
