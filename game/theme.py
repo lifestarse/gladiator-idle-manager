@@ -1,4 +1,4 @@
-# Build: 9
+# Build: 10
 """
 Pixel art RPG color theme — SNES-era inspired.
 Rich saturated accents, warm indigo backgrounds, cream text.
@@ -40,7 +40,6 @@ HP_ENEMY_BG = (0.22, 0.05, 0.05, 1)     # dark red bg
 
 # Buttons
 BTN_FIGHT = (0.75, 0.12, 0.12, 1)       # red fight
-BTN_FIGHT_GLOW = (0.85, 0.15, 0.15, 0.20)
 BTN_PRIMARY = (0.18, 0.30, 0.58, 1)     # blue
 BTN_SUCCESS = (0.15, 0.55, 0.20, 1)     # green
 BTN_DISABLED = (0.14, 0.12, 0.18, 1)    # muted indigo
@@ -68,12 +67,7 @@ NAV_INACTIVE = (0.40, 0.35, 0.30, 1)
 # Separator
 DIVIDER = (0.22, 0.18, 0.30, 1)         # purple-tinted line
 
-# Rarity colors — saturated RPG rarity scheme
-RARITY_COMMON_CLR = (0.55, 0.55, 0.50, 1)     # gray
-RARITY_UNCOMMON_CLR = (0.20, 0.72, 0.30, 1)   # green
-RARITY_RARE_CLR = (0.25, 0.50, 0.90, 1)       # blue
-RARITY_EPIC_CLR = (0.65, 0.25, 0.85, 1)       # purple
-RARITY_LEGENDARY_CLR = (0.95, 0.75, 0.15, 1)  # gold
+# Rarity colors live in game.models.RARITY_COLORS (one table, keyed by rarity).
 
 
 def popup_color(rgba_tuple):

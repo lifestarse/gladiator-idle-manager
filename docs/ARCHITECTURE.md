@@ -336,7 +336,7 @@ idle_tick() runs every frame
 
 ### CombatUnit Base Class
 
-`Fighter` and `Enemy` both extend `CombatUnit`, which provides `take_damage()` (dodge + defense reduction) and `deal_damage()` (attack with variance). This ensures consistent combat mechanics regardless of who is attacking whom.
+`Fighter` and `Enemy` both extend `CombatUnit`, which provides `take_damage()` (dodge + defense reduction); attack rolls live in `game/battle/_resolve.py`. This ensures consistent combat mechanics regardless of who is attacking whom.
 
 ### Property-Based Stat Computation
 

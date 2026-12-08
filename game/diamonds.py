@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Diamond currency data — in-game shop items and real-money IAP bundles.
 
 Split out of achievements.py because these are unrelated to progression
@@ -47,12 +47,13 @@ DIAMOND_SHOP = [
 ]
 
 
+# The single bundle table. game.iap builds its store PRODUCTS entries from
+# it, so a bundle that can be bought always has diamonds to grant. Prices are
+# not here: the store owns them (ProductDetails from Play Billing).
 DIAMOND_BUNDLES = [
-    {"id": "gems_100", "diamonds": 100, "price": "20 UAH", "price_usd": "$0.49"},
-    {"id": "gems_500", "diamonds": 500, "price": "59 UAH", "price_usd": "$1.49"},
-    {"id": "gems_1000", "diamonds": 1000, "price": "79 UAH", "price_usd": "$1.99"},
-    {"id": "gems_2500", "diamonds": 2500, "price": "179 UAH", "price_usd": "$4.49",
-     "bonus": "+10%"},
-    {"id": "gems_6000", "diamonds": 6000, "price": "399 UAH", "price_usd": "$9.99",
-     "bonus": "+20%"},
+    {"id": "gems_100", "diamonds": 100},
+    {"id": "gems_500", "diamonds": 500},
+    {"id": "gems_1000", "diamonds": 1000},
+    {"id": "gems_2500", "diamonds": 2500, "bonus_pct": 10},
+    {"id": "gems_6000", "diamonds": 6000, "bonus_pct": 20},
 ]

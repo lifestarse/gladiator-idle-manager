@@ -1,6 +1,7 @@
-# Build: 1
+# Build: 2
 """RosterScreen _InjuriesMixin — extracted from monolithic screen."""
 from ._screen_imports import *  # noqa: F401,F403
+from game.models import is_permanent_injury
 
 
 class _InjuriesMixin:
@@ -34,7 +35,7 @@ class _InjuriesMixin:
 
         # Heal all button
         healable = [i for i, inj in enumerate(f.injuries)
-                    if data_loader.injuries_by_id.get(inj["id"], {}).get("heal_cost_multiplier", 1) != 0]
+                    if not is_permanent_injury(data_loader.injuries_by_id.get(inj["id"], {}))]
         if len(healable) > 1:
             total_cost = engine.heal_fighter_all_injuries_cost(fighter_idx)
             can_heal_all = total_cost > 0 and engine.gold >= total_cost
@@ -63,7 +64,7 @@ class _InjuriesMixin:
             inj_data = data_loader.injuries_by_id.get(inj["id"], {})
             severity = inj_data.get("severity", "?")
             name = inj_data.get("name", inj["id"])
-            is_perm = inj_data.get("heal_cost_multiplier", 1) == 0
+            is_perm = is_permanent_injury(inj_data)
             perm_tag = f" {t('permanent_injury_tag')}" if is_perm else ""
             sev_color = ACCENT_RED if severity in ("severe", "permanent") else TEXT_MUTED
 
@@ -138,7 +139,7 @@ class _InjuriesMixin:
         _safe_clear(grid)
 
         severity = inj_data.get("severity", "?")
-        is_perm = inj_data.get("heal_cost_multiplier", 1) == 0
+        is_perm = is_permanent_injury(inj_data)
         sev_colors = {
             "minor": TEXT_MUTED, "moderate": ACCENT_GOLD,
             "severe": ACCENT_RED, "permanent": ACCENT_RED,

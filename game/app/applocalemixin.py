@@ -1,4 +1,4 @@
-# Build: 7
+# Build: 8
 """App _AppLocaleMixin."""
 from game.app._shared import *  # noqa: F401,F403
 
@@ -121,9 +121,9 @@ class _AppLocaleMixin:
         # back to English.
         load_languages(force=True)
         set_language(lang_code)
-        data_loader._loaded = False
-        data_loader.load_all()
-        data_loader.apply_translations(lang_code)
+        # reload=True: the pack may have been re-downloaded for the language
+        # the data is already in.
+        data_loader.switch_language(lang_code, reload=True)
         GameEngine._wire_data()
         self._init_locale_strings()
 

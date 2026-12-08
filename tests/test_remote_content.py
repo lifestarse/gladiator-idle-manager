@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Tests for the remote content overlay.
 
 The overlay's entire value depends on one property: a bad patch must be
@@ -240,6 +240,36 @@ def test_expedition_patch_survives_load_all():
         data_loader.load_all()
     by_id = {exp["id"]: exp for exp in data_loader.expeditions}
     assert by_id["dark_tunnels"]["duration"] != patched_duration
+
+
+def test_item_stat_patch_survives_load_all():
+    """Load order regression: item stat fields are patched BEFORE the loader
+    renames base_str/base_agi/base_vit to str/agi/vit.
+
+    Normalizing first left the whitelisted base_* fields absent from every
+    loaded item, so apply_patch accepted a stat patch and silently dropped
+    it. Drives the real load_all against a cached patch.
+    """
+    import game.remote_content as rc
+    from game.data_loader import data_loader
+
+    patched_str = 777
+    _cache.write("gamedata",
+                 {"weapons": {"rusty_blade": {"base_str": patched_str}}})
+    try:
+        data_loader._loaded = False
+        data_loader.load_all()
+        by_id = {w["id"]: w for w in data_loader.weapons}
+        assert by_id["rusty_blade"]["str"] == patched_str
+        assert "base_str" not in by_id["rusty_blade"]
+    finally:
+        _cache.discard_all()
+        _cache.clear_marker()
+        rc._enabled = None
+        data_loader._loaded = False
+        data_loader.load_all()
+    by_id = {w["id"]: w for w in data_loader.weapons}
+    assert by_id["rusty_blade"]["str"] != patched_str
 
 
 def test_whitelist_fields_exist_in_the_real_data_files():

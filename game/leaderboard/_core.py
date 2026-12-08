@@ -1,10 +1,10 @@
-# Build: 4
+# Build: 5
 """LeaderboardManager core."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _fix_classloader, _log
 from .leadersubmitmixin import _LeaderSubmitMixin
 from .leaderviewmixin import _LeaderViewMixin
-from game.common import poll_signed_in_account
+from game.common import account_has_scopes, poll_signed_in_account
 
 
 class LeaderboardManager(_LeaderSubmitMixin, _LeaderViewMixin):
@@ -13,6 +13,7 @@ class LeaderboardManager(_LeaderSubmitMixin, _LeaderViewMixin):
         self._java = {}
         self._account = None
         self._signing_in = False
+        self._games_scope = None  # Scope object, built in init()
         self.status = ""
 
     def init(self):
@@ -40,6 +41,9 @@ class LeaderboardManager(_LeaderSubmitMixin, _LeaderViewMixin):
             self._java["GoogleSignInOptionsBuilder"] = autoclass(
                 "com.google.android.gms.auth.api.signin.GoogleSignInOptions$Builder"
             )
+            self._games_scope = autoclass(
+                "com.google.android.gms.common.api.Scope"
+            )(GAMES_LITE_SCOPE)
 
             _fix_classloader()
 
@@ -49,6 +53,12 @@ class LeaderboardManager(_LeaderSubmitMixin, _LeaderViewMixin):
             try:
                 activity = self._java["PythonActivity"].mActivity
                 account = self._java["GoogleSignIn"].getLastSignedInAccount(activity)
+                # The last account may have signed in for the cloud save
+                # only (Drive scope) — that is not a Play Games sign-in.
+                if (account is not None and account_has_scopes(
+                        self._java["GoogleSignIn"], account,
+                        (self._games_scope,)) is False):
+                    account = None
                 if account is not None:
                     self._account = account
                     self._initialized = True
@@ -137,7 +147,7 @@ class LeaderboardManager(_LeaderSubmitMixin, _LeaderViewMixin):
                 google_sign_in=self._java["GoogleSignIn"],
                 activity=self._java["PythonActivity"].mActivity,
                 on_found=_on_found, on_timeout=_on_timeout,
-                label="Leaderboard",
+                scopes=(self._games_scope,), label="Leaderboard",
             )
 
         except Exception as exc:

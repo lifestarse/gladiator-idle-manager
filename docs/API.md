@@ -552,12 +552,6 @@ Apply damage after dodge check and defense reduction.
 
 **Returns:** `int` -- actual damage dealt (0 if dodged).
 
-#### `deal_damage()`
-
-Roll attack damage with +/-30% variance.
-
-**Returns:** `int` -- damage value.
-
 ---
 
 ## Fighter (`game/models.py`)
@@ -602,7 +596,6 @@ Fighter(name=None, level=1, fighter_class="mercenary")
 | `crit_mult`     | `float` | `1.8 + AGI * 0.04` (no cap)                                 |
 | `dodge_chance`  | `float` | `1 - 1/(1 + raw*0.6)` where `raw = AGI*0.02 + dodge_bonus`  |
 | `death_chance`  | `float` | `min(0.60, 0.05 + injuries * 0.06)`                         |
-| `power_rating`  | `int`   | `attack + defense + max_hp // 5`                             |
 | `upgrade_cost`  | `int`   | `DifficultyScaler.upgrade_cost(level)`                       |
 | `class_name`    | `str`   | Human-readable class name                                    |
 | `available`     | `bool`  | `alive and not on_expedition`                                |
@@ -959,4 +952,3 @@ Load all data files. Safe to call multiple times (no-op after first load).
 | `enemies_by_tier` | `dict`      | Grouped from enemies  |
 | `boss_modifiers`  | `dict`      | `boss_modifiers.json` |
 | `mutators`        | `dict`      | `mutators.json`       |
-| `all_forge_items`  | `list[dict]`| weapons + armor + accessories combined |

@@ -1,10 +1,11 @@
-# Build: 6
+# Build: 7
 """models._fighter — Fighter class + stats/equip/perks/serialize mixins."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
 from ._scaling import DifficultyScaler
 from ._combat import CombatUnit
-from ._data import FIGHTER_NAMES, FIGHTER_CLASSES
+from ._data import (FIGHTER_CLASSES, DEFAULT_FIGHTER_CLASS,
+                    fighter_class_data, random_fighter_name)
 
 from .fighterstatsmixin import _FighterStatsMixin
 from .fighterequipmixin import _FighterEquipMixin
@@ -12,9 +13,9 @@ from .fighterperksmixin import _FighterPerksMixin
 from .fighterserializemixin import _FighterSerializeMixin
 
 class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksMixin, _FighterSerializeMixin):
-    def __init__(self, name=None, level=1, fighter_class="mercenary"):
-        cls_data = FIGHTER_CLASSES.get(fighter_class, FIGHTER_CLASSES["mercenary"])
-        self.name = name or random.choice(FIGHTER_NAMES)
+    def __init__(self, name=None, level=1, fighter_class=DEFAULT_FIGHTER_CLASS):
+        cls_data = fighter_class_data(fighter_class)
+        self.name = name or random_fighter_name()
         self.fighter_class = fighter_class
         self.level = level
 
@@ -24,11 +25,8 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         self.vitality = cls_data["base_vit"]
         self.unused_points = FIGHTER_STARTING_POINTS
 
-        # Class modifiers (stored for reference)
-        self.crit_bonus = cls_data["crit_bonus"]
-        self.dodge_bonus = cls_data["dodge_bonus"]
-        self.hp_mult = cls_data["hp_mult"]
-        self.points_per_level = cls_data["points_per_level"]
+        # Class modifiers (crit_bonus, dodge_bonus, hp_mult, points_per_level)
+        # are read live from the class definition — see _FighterStatsMixin.
 
         # Expedition-granted flat bonuses (used in attack/defense/max_hp formulas)
         self.base_attack = 0
@@ -103,12 +101,10 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         remaining = []
         for inj in self.injuries:
             data = self._get_injury_data(inj["id"])
-            severity = data.get("severity", "minor")
-            threshold = SEVERITY_HEAL_THRESHOLD.get(severity)
-            if threshold is None:
-                # permanent or unknown severity: never auto-heals.
+            if is_permanent_injury(data):
                 remaining.append(inj)
                 continue
+            threshold = SEVERITY_HEAL_THRESHOLD[data.get("severity", "minor")]
             inj["heal_progress"] = inj.get("heal_progress", 0) + 1
             if inj["heal_progress"] < threshold:
                 remaining.append(inj)
@@ -125,11 +121,8 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
     @property
     def has_permanent_injury(self):
         """True if fighter has at least one permanent (unhealable) injury."""
-        for inj in self.injuries:
-            data = self._get_injury_data(inj["id"])
-            if data.get("heal_cost_multiplier", 1) == 0:
-                return True
-        return False
+        return any(is_permanent_injury(self._get_injury_data(inj["id"]))
+                   for inj in self.injuries)
 
     def _get_injury_data(self, injury_id):
         from game.data_loader import data_loader
@@ -187,7 +180,7 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         """
         if self.unused_points <= 0:
             return 0
-        cls_data = FIGHTER_CLASSES.get(self.fighter_class, FIGHTER_CLASSES["mercenary"])
+        cls_data = fighter_class_data(self.fighter_class)
         base_str = cls_data.get("base_str", 0)
         base_agi = cls_data.get("base_agi", 0)
         base_vit = cls_data.get("base_vit", 0)
@@ -242,17 +235,32 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         return False, injury_id
 
     def get_injury_heal_cost(self, injury_idx=0):
-        """Cost to heal a specific injury. Returns -1 for permanent (unhealable)."""
-        if not self.injuries:
+        """Cost to heal the injury at `injury_idx`.
+
+        Returns -1 for a permanent (unhealable) injury and 0 for an index that
+        names no injury — never the price of some other injury: callers pop
+        by the same index, so a stale index must not be quietly redirected.
+        A healable injury always costs at least 1, so `cost > 0` is exactly
+        "can be bought off" for every caller that filters on it.
+        """
+        if not 0 <= injury_idx < len(self.injuries):
             return 0
-        idx = min(injury_idx, len(self.injuries) - 1)
-        inj = self.injuries[idx]
-        data = self._get_injury_data(inj["id"])
-        mult = data.get("heal_cost_multiplier", 1.0)
-        if mult == 0:
+        data = self._get_injury_data(self.injuries[injury_idx]["id"])
+        if is_permanent_injury(data):
             return -1
+        mult = data.get("heal_cost_multiplier", 1.0)
         base = INJURY_HEAL_BASE_COST * max(1, self.level)
-        return int(base * mult)
+        return max(1, int(base * mult))
+
+    def remove_healable_injuries(self):
+        """Drop every non-permanent injury (the paid heal-all). Returns count."""
+        keep = [inj for inj in self.injuries
+                if is_permanent_injury(self._get_injury_data(inj["id"]))]
+        healed = len(self.injuries) - len(keep)
+        self.injuries = keep
+        if self.hp > self.max_hp:
+            self.hp = self.max_hp
+        return healed
 
     def cheapest_healable_injury_idx(self):
         """Return index of cheapest non-permanent injury, or -1 if none."""

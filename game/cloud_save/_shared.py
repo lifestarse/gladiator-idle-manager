@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """
 Google Drive cloud save — works on Android via Google Sign-In + REST API.
 
@@ -29,6 +29,11 @@ except ImportError:
     _ssl_ctx = ssl.create_default_context()
 
 CLOUD_SAVE_FILENAME = "gladiator_idle_save.json"
+# OAuth scope the cloud save needs: the app's hidden Drive appData folder.
+DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+# startActivityForResult request code for the cloud sign-in intent. Distinct
+# from the leaderboard's codes (game/leaderboard/_shared.py: 9001, 9002).
+RC_CLOUD_SIGN_IN = 9003
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
 DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 

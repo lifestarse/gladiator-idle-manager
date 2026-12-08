@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """CloudSaveManager core."""
 from ._shared import *  # noqa: F401,F403
 from ._shared import _log
@@ -36,6 +36,8 @@ class CloudSaveManager(_CloudAuthMixin, _CloudIOMixin):
         self.user_email = ""
         self._java = {}
         self._gso = None
+        self._drive_scope = None   # Scope object, built with the GSO
+        self._sign_in_poll = None  # ClockEvent of a running sign-in poll
         self.on_auto_connected = None  # callback for silent sign-in
         # Continuous 30s autosave uploads stay OFF until the user has
         # consciously synced this device (adopted the cloud save, or used

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Equipment slot registry — single source of truth for per-slot behavior.
 
 Adding a new slot type should only require:
@@ -12,6 +12,8 @@ stat pools — is driven from this registry.
 
 from dataclasses import dataclass, field
 from typing import Tuple, Dict
+
+from game.constants import ACCESSORY_HP_MULT, RELIC_STAT_SPLIT
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ SLOTS: Dict[str, SlotDef] = {
         id="accessory",
         upgrade_pool=("vit", "str"),
         upgrade_targets=("hp",),
-        pool_multiplier=5.0,
+        pool_multiplier=ACCESSORY_HP_MULT,
         can_enchant=False,
         shard_multiplier=1,
         label_keys={"upper": "slot_accessory_upper", "base": "accessory_base_hp"},
@@ -96,13 +98,14 @@ SLOTS: Dict[str, SlotDef] = {
         upgrade_pool=("str", "agi", "vit"),
         upgrade_targets=("atk", "def", "hp"),
         pool_multiplier=1.0,
-        pool_multiplier_per_target={"atk": 1.0, "def": 1.0, "hp": 5.0},
+        pool_multiplier_per_target={"atk": 1.0, "def": 1.0,
+                                    "hp": ACCESSORY_HP_MULT},
         pool_per_target={
             "atk": ("str", "agi"),
             "def": ("agi", "vit"),
             "hp":  ("vit", "str"),
         },
-        split_divisor=3,
+        split_divisor=RELIC_STAT_SPLIT,
         can_enchant=False,
         shard_multiplier=10,
         label_keys={"upper": "slot_relic_upper", "base": "relic_base"},
