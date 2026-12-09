@@ -2,14 +2,14 @@
   "classes": {
     "mercenary": {
       "name": "Mercenary",
-      "description": "A balanced sword-for-hire who thrives on versatility. The Mercenary gains more stat points per level than any specialist, allowing adaptation to any combat situation.",
+      "description": "A balanced sword-for-hire who thrives on versatility. The Mercenary earns 4 stat points per level (3 base + 1 from the Versatile passive), more than most specialists, allowing adaptation to any combat situation.",
       "base_str": 5,
       "base_agi": 5,
       "base_vit": 5,
       "crit_bonus": 0.0,
       "dodge_bonus": 0.0,
       "hp_mult": 1.0,
-      "points_per_level": 4,
+      "points_per_level": 3,
       "passive_ability": {
         "id": "versatile",
         "name": "Versatile",

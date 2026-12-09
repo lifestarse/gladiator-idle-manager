@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """models._data — module-level game-data collections, filled by _wire_data.
 
 These start EMPTY on purpose: they are placeholders, not a fallback.
@@ -61,6 +61,30 @@ def fighter_class_data(fighter_class):
             f"{DEFAULT_FIGHTER_CLASS!r} class): the data files are missing or "
             "corrupt in this install")
     return cls_data
+
+
+def class_passive_effect(fighter_class):
+    """Effect dict of the class passive ability, or {}.
+
+    No default-class fallback on purpose: an unknown class id borrows the
+    default class's numbers, not its passive.
+    """
+    passive = FIGHTER_CLASSES.get(fighter_class, {}).get("passive_ability")
+    return passive.get("effect", {}) if passive else {}
+
+
+def class_points_per_level(fighter_class):
+    """Stat points a fighter of this class earns per level: the class base
+    plus the class passive's bonus_points (mercenary Versatile: 3 + 1).
+
+    The one definition of the effective value — Fighter.points_per_level,
+    the class screen and the save's legacy key all go through it.
+    """
+    points = fighter_class_data(fighter_class)["points_per_level"]
+    effect = class_passive_effect(fighter_class)
+    if effect.get("type") == "bonus_points":
+        points += effect.get("value", 0)
+    return int(points)
 
 
 def random_fighter_name():

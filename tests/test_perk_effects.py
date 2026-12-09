@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """Perk effect plumbing — covers the previously-dead types brought online:
 reduce_injury_severity, bonus_gold_pct, on_dodge_counter (incl. *_upgrade),
 plus the generic upgrade-replaces-base mechanism; and the second wave:
@@ -276,7 +276,7 @@ def test_no_counter_for_class_without_perk(tmp_save_path):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("cls,expected", [
-    ("mercenary", 5),   # 4 + Versatile 1
+    ("mercenary", 4),   # 3 + Versatile 1
     ("medicus", 4),
     ("tank", 3),
 ])
@@ -287,6 +287,17 @@ def test_level_up_pays_class_points_plus_bonus_points(cls, expected):
     assert f.unused_points - before == expected
     assert f.points_per_level == expected
     assert isinstance(f.points_per_level, int)
+
+
+def test_class_points_per_level_is_base_plus_class_passive():
+    import game.models as m
+    assert m.FIGHTER_CLASSES["mercenary"]["points_per_level"] == 3
+    expected = {cid: 3 for cid in m.FIGHTER_CLASSES}
+    expected.update(mercenary=4, medicus=4)
+    assert {cid: m.class_points_per_level(cid)
+            for cid in m.FIGHTER_CLASSES} == expected
+    # An unknown class borrows the default class's base, not its passive.
+    assert m.class_points_per_level("no_such_class") == 3
 
 
 # ---------------------------------------------------------------------------

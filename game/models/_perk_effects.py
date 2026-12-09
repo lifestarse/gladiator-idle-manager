@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Registry of perk / class-passive effect types.
 
 Every `effect.type` that data/fighter_classes.json puts on a class
@@ -56,17 +56,25 @@ class PerkEffectSpec:
     upgradable: whether `<type>_upgrade` perks may exist for this type.
                 An upgrade carries `value` only (it is read through
                 get_perk_effects), so only value-only types make sense here.
+    class_passive_only: the type may sit only on a class `passive_ability`,
+                never in a perk_tree or a static item passive. For effects
+                read per class rather than per fighter (bonus_points: stat
+                points earned are a function of level and class, so a perk
+                or an item carrying it would pay every past level at once
+                when taken and leave a debt when removed).
     """
     fields: Mapping[str, Tuple[float, float]]
     optional: frozenset = frozenset()
     upgradable: bool = False
+    class_passive_only: bool = False
 
 
-def _spec(optional=(), upgradable=False, **fields):
+def _spec(optional=(), upgradable=False, class_passive_only=False, **fields):
     """Value-only fraction spec unless fields are given explicitly."""
     return PerkEffectSpec(
         fields=MappingProxyType(fields or {"value": _FRACTION}),
-        optional=frozenset(optional), upgradable=upgradable)
+        optional=frozenset(optional), upgradable=upgradable,
+        class_passive_only=class_passive_only)
 
 
 PERK_EFFECTS = MappingProxyType({
@@ -93,6 +101,6 @@ PERK_EFFECTS = MappingProxyType({
                                enemy_dodge_reduction=_FRACTION),
     "damage_bonus_on_low_hp": _spec(max_value=_LOW_HP_MAX_VALUE,
                                     hp_threshold=_LOW_HP_THRESHOLD),
-    # Level-up (fighterstatsmixin.points_per_level).
-    "bonus_points": _spec(value=_BONUS_POINTS),
+    # Stat points per level (models/_data.class_points_per_level).
+    "bonus_points": _spec(class_passive_only=True, value=_BONUS_POINTS),
 })

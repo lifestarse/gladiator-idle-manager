@@ -748,7 +748,7 @@
         "description": "Inspiriert alle Verbündeten und erhöht die ATK 2 Runden lang um 15 %.",
         "name": "Rallye"
       },
-      "desc": "Ein ausgeglichener Schwertkämpfer, der von Vielseitigkeit lebt. Der Söldner erhält pro Level mehr Statuspunkte als jeder Spezialist und ermöglicht so die Anpassung an jede Kampfsituation.",
+      "desc": "Ein ausgeglichener Schwertkämpfer, der von Vielseitigkeit lebt. Der Söldner erhält pro Level 4 Statuspunkte (3 Basispunkte + 1 durch die Passive „Vielseitig“), mehr als die meisten Spezialisten, und ermöglicht so die Anpassung an jede Kampfsituation.",
       "passive_ability": {
         "description": "Erhält +1 Bonus-Statistikpunkt pro Level.",
         "name": "Vielseitig"

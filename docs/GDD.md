@@ -124,7 +124,7 @@ Enchanting a weapon costs 40,000-100,000 gold + 100 tier-5 Metal Shards.
 
 | Class | STR | AGI | VIT | HP Mult | Pts/Lvl | Passive |
 |---|---|---|---|---|---|---|
-| Mercenary | 5 | 5 | 5 | 1.0x | 4 | Versatile: +1 bonus stat point per level |
+| Mercenary | 5 | 5 | 5 | 1.0x | 3 (+1 Versatile = 4) | Versatile: +1 bonus stat point per level |
 | Assassin | 4 | 8 | 3 | 0.85x | 3 | Shadow Strike: crits deal +25% bonus damage |
 | Tank | 3 | 2 | 10 | 1.3x | 3 | Unbreakable: -10% all incoming damage |
 | Berserker | 8 | 3 | 4 | 1.1x | 3 | Blood Fury: up to +50% damage at low HP |

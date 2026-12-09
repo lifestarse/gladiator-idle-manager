@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Gate: no perk effect may be dead again.
 
 Six effect types in data/fighter_classes.json (atk_per_kill,
@@ -16,7 +16,8 @@ holds data, registry and code to each other:
 3. the registry has no orphans: it is exactly the data's types plus the
    effect types of static item passives;
 4. static item passives map onto value-only types (static_effect carries
-   `value` and nothing else);
+   `value` and nothing else), and a class_passive_only type appears
+   neither in a perk_tree nor as a static item passive;
 5. every registered type is read by name in game/ — and nothing else is;
 6. every key of the battle stat snapshot is read somewhere in game/battle;
 7. every (type, field) pair has a behaviour probe that changes a battle or
@@ -137,6 +138,24 @@ def test_static_item_passives_map_onto_value_only_types():
             f"but the handler also reads {sorted(set(spec.fields) - {'value'})}")
 
 
+def test_class_passive_only_types_stay_on_class_passives():
+    """bonus_points is read per class (class_points_per_level): on a perk or
+    an item it would do nothing, and wiring it there would pay every past
+    level at once when taken."""
+    only = {t for t, spec in PERK_EFFECTS.items() if spec.class_passive_only}
+    assert only, "the flag guards at least bonus_points"
+    bad = [f"{where}: {effect['type']!r} is class-passive-only"
+           for where, effect in _data_effects()
+           if ".perk_tree." in where
+           and _split_upgrade(effect["type"])[0] in only]
+    bad += [f"static item passive feeds class-passive-only {t!r}"
+            for t in sorted(only & _static_passive_effect_types())]
+    assert not bad, "\n".join(bad)
+    for effect_type in only:
+        assert not PERK_EFFECTS[effect_type].upgradable, (
+            f"{effect_type!r}: an upgrade perk is a perk")
+
+
 # --- 5-6: code reads what is registered ----------------------------------------
 
 def _game_sources(subdir="game"):
@@ -158,6 +177,9 @@ def _call_name(func):
 
 def test_every_registered_type_is_read_by_name():
     read = {}
+    # Class-passive-only types are not summed over a fighter's sources; their
+    # reader compares the class passive's effect type against the literal.
+    compared = set()
     for rel, tree in _game_sources():
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and node.args
@@ -165,7 +187,13 @@ def test_every_registered_type_is_read_by_name():
                     and isinstance(node.args[0], ast.Constant)
                     and isinstance(node.args[0].value, str)):
                 read.setdefault(node.args[0].value, set()).add(rel)
-    unread = set(PERK_EFFECTS) - set(read)
+            elif isinstance(node, ast.Compare):
+                compared.update(
+                    c.value for c in node.comparators
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str))
+    class_only = {t for t, spec in PERK_EFFECTS.items()
+                  if spec.class_passive_only}
+    unread = (set(PERK_EFFECTS) - class_only - set(read)) | (class_only - compared)
     unknown = {k: sorted(v) for k, v in read.items() if k not in PERK_EFFECTS}
     assert not unread, f"registered effect types no code reads: {sorted(unread)}"
     assert not unknown, f"code reads unregistered effect types: {unknown}"
@@ -311,7 +339,11 @@ def _obs_dodge_counter(engine, monkeypatch, effect):
 
 
 def _obs_bonus_points(engine, monkeypatch, effect):
-    fighter = _fighter_with(monkeypatch, effect)
+    # Class-passive-only: the effect goes onto the class passive, not a perk.
+    import game.models as m
+    fighter = fresh_fighter("tank")
+    monkeypatch.setitem(m.FIGHTER_CLASSES["tank"], "passive_ability",
+                        {"id": PROBE_PASSIVE_ID, "effect": dict(effect)})
     before = fighter.unused_points
     fighter.level_up()
     return fighter.unused_points - before
@@ -358,6 +390,8 @@ def _damage_at_hp(hp_frac):
         return swing(mgr, enemy)
     return observe
 
+
+PROBE_PASSIVE_ID = "__probe_passive__"
 
 PROBES = {
     ("damage_bonus", "value"): Probe(_property("attack"), 0.01, 0.5, {}),

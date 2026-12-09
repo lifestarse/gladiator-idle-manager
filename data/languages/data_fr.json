@@ -748,7 +748,7 @@
         "description": "Inspire tous les alliés, augmentant l'ATQ de 15 % pendant 2 tours.",
         "name": "Rassemblement"
       },
-      "desc": "Une épée à louer équilibrée qui prospère grâce à sa polyvalence. Le Mercenaire gagne plus de points de statistiques par niveau que n'importe quel spécialiste, permettant ainsi de s'adapter à n'importe quelle situation de combat.",
+      "desc": "Une épée à louer équilibrée qui prospère grâce à sa polyvalence. Le Mercenaire gagne 4 points de statistiques par niveau (3 de base + 1 grâce au passif « Polyvalent »), plus que la plupart des spécialistes, permettant ainsi de s'adapter à n'importe quelle situation de combat.",
       "passive_ability": {
         "description": "Gagne +1 point de statistique bonus par niveau.",
         "name": "Polyvalent"

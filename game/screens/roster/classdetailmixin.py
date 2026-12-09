@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """_ClassDetailMixin — split off to keep file under 10KB."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -59,8 +59,8 @@ class _ClassDetailMixin:
             mods.append(f"DODGE {sign}{cls_data['dodge_bonus']:.0%}")
         if cls_data.get("hp_mult", 1.0) != 1.0:
             mods.append(f"HP x{cls_data['hp_mult']:.2g}")
-        pts = cls_data.get("points_per_level", 3)
-        mods.append(t("class_points_per_level", n=pts))
+        mods.append(t("class_points_per_level",
+                      n=_m.class_points_per_level(cls_id)))
         if mods:
             mod_hdr = AutoShrinkLabel(
                 text=t("class_modifiers_label"), font_size="10sp", bold=True,

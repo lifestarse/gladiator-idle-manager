@@ -748,7 +748,7 @@
         "description": "Inspira todos os aliados, aumentando o ATK em 15% por 2 turnos.",
         "name": "Reunião"
       },
-      "desc": "Uma espada de aluguel equilibrada que prospera na versatilidade. O Mercenário ganha mais pontos de estatísticas por nível do que qualquer especialista, permitindo a adaptação a qualquer situação de combate.",
+      "desc": "Uma espada de aluguel equilibrada que prospera na versatilidade. O Mercenário ganha 4 pontos de estatísticas por nível (3 base + 1 da passiva «Versátil»), mais do que a maioria dos especialistas, permitindo a adaptação a qualquer situação de combate.",
       "passive_ability": {
         "description": "Ganha +1 ponto de estatística de bônus por nível.",
         "name": "Versátil"

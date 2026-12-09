@@ -748,7 +748,7 @@
         "description": "Ispira tutti gli alleati, aumentando l'ATK del 15% per 2 turni.",
         "name": "Raduno"
       },
-      "desc": "Uno spadaccino equilibrato che vive di versatilità. Il Mercenario guadagna più punti statistica per livello rispetto a qualsiasi specialista, consentendo l'adattamento a qualsiasi situazione di combattimento.",
+      "desc": "Uno spadaccino equilibrato che vive di versatilità. Il Mercenario guadagna 4 punti statistica per livello (3 di base + 1 dalla passiva «Versatile»), più della maggior parte degli specialisti, consentendo l'adattamento a qualsiasi situazione di combattimento.",
       "passive_ability": {
         "description": "Guadagna +1 punto statistica bonus per livello.",
         "name": "Versatile"

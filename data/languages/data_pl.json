@@ -748,7 +748,7 @@
         "description": "Inspiruje wszystkich sojuszników, zwiększając atak o 15% na 2 tury.",
         "name": "Rajd"
       },
-      "desc": "Zrównoważony miecz do wynajęcia, który ceni wszechstronność. Najemnik zyskuje więcej punktów statystyk na poziom niż jakikolwiek specjalista, co pozwala na przystosowanie się do każdej sytuacji bojowej.",
+      "desc": "Zrównoważony miecz do wynajęcia, który ceni wszechstronność. Najemnik zyskuje 4 punkty statystyk na poziom (3 bazowe + 1 z pasywki „Wszechstronny”), więcej niż większość specjalistów, co pozwala na przystosowanie się do każdej sytuacji bojowej.",
       "passive_ability": {
         "description": "Otrzymuje +1 dodatkowy punkt statystyk na poziom.",
         "name": "Wszechstronny"

@@ -1,10 +1,10 @@
-# Build: 9
+# Build: 10
 """Fighter _FighterPerksMixin — perk effect aggregation + active skill lookup."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
 from ._scaling import DifficultyScaler
 from ._combat import CombatUnit
-from ._data import FIGHTER_NAMES, FIGHTER_CLASSES
+from ._data import FIGHTER_NAMES, FIGHTER_CLASSES, class_passive_effect
 
 # Imported here rather than in _imports.py: this is the only consumer in the
 # package, so the dependency stays visible where it is used. Safe direction —
@@ -18,8 +18,7 @@ from ._perk_effects import PERK_UPGRADE_SUFFIX
 class _FighterPerksMixin:
     def _class_passive_effect(self):
         """The effect dict of this fighter's class passive, or {}."""
-        passive = FIGHTER_CLASSES.get(self.fighter_class, {}).get("passive_ability")
-        return passive.get("effect", {}) if passive else {}
+        return class_passive_effect(self.fighter_class)
 
     def _each_perk_effect(self, consume):
         """Call consume(effect) for every effect besides the class passive:

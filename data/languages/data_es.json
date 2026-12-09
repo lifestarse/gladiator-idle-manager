@@ -748,7 +748,7 @@
         "description": "Inspira a todos los aliados, aumentando el ATK en un 15 % durante 2 turnos.",
         "name": "Manifestación"
       },
-      "desc": "Un espadachín equilibrado que se nutre de la versatilidad. El Mercenario gana más puntos de estadísticas por nivel que cualquier especialista, lo que le permite adaptarse a cualquier situación de combate.",
+      "desc": "Un espadachín equilibrado que se nutre de la versatilidad. El Mercenario gana 4 puntos de estadísticas por nivel (3 base + 1 de la pasiva «Versátil»), más que la mayoría de los especialistas, lo que le permite adaptarse a cualquier situación de combate.",
       "passive_ability": {
         "description": "Obtiene +1 punto de estadística adicional por nivel.",
         "name": "Versátil"
