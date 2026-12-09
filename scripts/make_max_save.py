@@ -12,7 +12,9 @@ What this save gives you:
 - Arena tier 5 (records at tier 30), run #31, 1500 total wins, 30 bosses
 - Story chapter 6 complete, all quests done, every lore entry unlocked
 - Every achievement unlocked
-- All 6 fighter classes at Lv.25, 45/45/45 stats, ALL class perks unlocked
+- All 6 fighter classes at Lv.25, stat points spent by the class profile and
+  the class perks that level pays for (both computed from level — a save
+  cannot hold more than the balance grants)
 - Each fighter wears a legendary weapon/armor/accessory/relic at +5 upgrade
 - Inventory stocked with legendary + epic variety for testing
 - All achievement counters filled (enchantments, injuries healed, expeditions)
@@ -37,6 +39,9 @@ from game.data_loader import data_loader
 import game.achievements as _ach_module  # ACHIEVEMENTS is filled in-place from JSON by _wire_data
 from game.story import STORY_CHAPTERS
 from game.localization import set_language
+
+
+MAX_SAVE_FIGHTER_LEVEL = 25
 
 
 def _equip_legendary(fighter, slot_pool, slot_name):
@@ -107,20 +112,11 @@ def build_max_save(eng, language=None):
     names = ["Vorn", "Ragnar", "Titus", "Kira", "Nexus", "Mira"]
     eng.fighters = []
     for cls, name in zip(classes, names):
-        f = Fighter(name=name, fighter_class=cls)
-        f.level = 25
-        f.strength = 45
-        f.agility = 45
-        f.vitality = 45
-        f.unused_points = 0
+        f = Fighter(name=name, fighter_class=cls, level=MAX_SAVE_FIGHTER_LEVEL)
         f.kills = 50
-        f.injuries = []
-
-        # Unlock every perk of this class
-        cls_data = data_loader.fighter_classes.get(cls, {})
-        perk_tree = cls_data.get("perk_tree", [])
-        f.unlocked_perks = [p["id"] for p in perk_tree]
-        f.perk_points = 3  # a few leftover to distribute
+        # Stats and perks are bought with what the level earned, the same
+        # way the game's auto-distribute does it.
+        eng._auto_distribute_fighter(f)
 
         # Equip a legendary in every slot at +5 upgrade
         _equip_legendary(f, data_loader.weapons, "weapon")

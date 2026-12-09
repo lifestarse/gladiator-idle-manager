@@ -1,4 +1,4 @@
-# Build: 10
+# Build: 11
 """Fighter _FighterPerksMixin — perk effect aggregation + active skill lookup."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -20,6 +20,51 @@ class _FighterPerksMixin:
         """The effect dict of this fighter's class passive, or {}."""
         return class_passive_effect(self.fighter_class)
 
+    _cached_perk_index = None
+
+    @classmethod
+    def perk_index(cls):
+        """Cached {perk_id: (perk dict, owner class id)} over every class."""
+        cache = cls._cached_perk_index
+        if cache is not None:
+            return cache
+        result = {}
+        for class_id, cls_data in FIGHTER_CLASSES.items():
+            for perk in cls_data.get("perk_tree", []):
+                result[perk["id"]] = (perk, class_id)
+        cls._cached_perk_index = result
+        return result
+
+    def perk_unlock_cost(self, perk_id):
+        """Perk points this fighter pays for `perk_id`: the perk's cost, times
+        the cross-class multiplier for another class's tree. 0 for an id the
+        data does not know (a perk removed from the game refunds itself).
+
+        The one price — unlocking, auto-unlock, the perk tree UI and the
+        perk_points balance all read it.
+        """
+        entry = self.perk_index().get(perk_id)
+        if entry is None:
+            return 0
+        perk, owner = entry
+        cost = perk["cost"]
+        if owner != self.fighter_class:
+            cost = int(cost * perk.get("cross_class_cost_mult",
+                                       PERK_CROSS_CLASS_COST_MULT))
+        return cost
+
+    @property
+    def perk_points_earned(self):
+        return self.level // PERK_POINT_EVERY_N_LEVELS
+
+    @property
+    def perk_points(self):
+        """Earned minus the current price of every unlocked perk. Computed,
+        never stored; negative (a debt) if perks got dearer after purchase —
+        bought perks are kept and later levels pay the difference."""
+        return self.perk_points_earned - sum(
+            self.perk_unlock_cost(pid) for pid in self.unlocked_perks)
+
     def _each_perk_effect(self, consume):
         """Call consume(effect) for every effect besides the class passive:
         unlocked perks in unlocked_perks order, then the unlocked static
@@ -28,11 +73,11 @@ class _FighterPerksMixin:
         The one traversal both get_perk_effects and get_perk_effect_entries
         go through, so a new source added here reaches every reader.
         """
-        all_perks = self._get_all_perks_map()
+        index = self.perk_index()
         for pid in self.unlocked_perks:
-            perk = all_perks.get(pid)
-            if perk:
-                consume(perk.get("effect", {}))
+            entry = index.get(pid)
+            if entry:
+                consume(entry[0].get("effect", {}))
 
         # Equipped-item passives. Guarded by the emptiness check because this
         # method is called from every stat property, and stat properties are
@@ -135,7 +180,7 @@ class _FighterPerksMixin:
     @classmethod
     def invalidate_perks_map_cache(cls):
         """Call after reloading FIGHTER_CLASSES (e.g. language switch)."""
-        cls._cached_all_perks_map = None
+        cls._cached_perk_index = None
 
     @property
     def perk_tree_maxed(self):

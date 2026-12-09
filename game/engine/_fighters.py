@@ -1,4 +1,4 @@
-# Build: 5
+# Build: 6
 """GameEngine _FightersMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -103,26 +103,14 @@ class _FightersMixin:
             return Result(False, t("fighter_dead", name=f.name), "fighter_dead")
         if perk_id in f.unlocked_perks:
             return Result(False, t("perk_already_unlocked"), "already_unlocked")
-        # Find perk in any class
-        perk = None
-        perk_class = None
-        for cls_id, cls_data in _m.FIGHTER_CLASSES.items():
-            for p in cls_data.get("perk_tree", []):
-                if p["id"] == perk_id:
-                    perk = p
-                    perk_class = cls_id
-                    break
-            if perk:
-                break
-        if not perk:
+        entry = Fighter.perk_index().get(perk_id)
+        if not entry:
             return Result(False, t("invalid_perk"), "invalid_perk")
-        cost = perk["cost"]
-        if perk_class != f.fighter_class:
-            cost = int(cost * perk.get("cross_class_cost_mult", 2.0))
-        if f.perk_points < cost:
+        perk = entry[0]
+        if f.perk_points < f.perk_unlock_cost(perk_id):
             return Result(False, t("not_enough_perk_points"), "not_enough_points")
         old_max = f.max_hp
-        f.perk_points -= cost
+        # perk_points is computed from unlocked_perks: listing the perk pays.
         f.unlocked_perks.append(perk_id)
         hp_gain = f.max_hp - old_max
         if hp_gain > 0:
@@ -205,11 +193,9 @@ class _FightersMixin:
         locked.sort(key=lambda p: (p.get("tier", 99), p.get("cost", 99)))
         unlocked = []
         for perk in locked:
-            cost = perk.get("cost", 1)
-            if f.perk_points < cost:
+            if f.perk_points < f.perk_unlock_cost(perk["id"]):
                 continue
             old_max = f.max_hp
-            f.perk_points -= cost
             f.unlocked_perks.append(perk["id"])
             hp_gain = f.max_hp - old_max
             if hp_gain > 0:

@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Auto-distribute tests — stat allocation by class profile, own-class perk
 auto-unlock by tier, save/load roundtrip, level_up triggers when flag is on.
 """
@@ -6,6 +6,7 @@ import pytest
 
 from game.engine import GameEngine
 from game.models import Fighter, FIGHTER_CLASSES
+from tests._fighter_state import set_perk_points, set_starting_points
 
 
 @pytest.fixture(autouse=True)
@@ -23,25 +24,25 @@ def test_default_flag_is_off():
     assert f.auto_distribute_enabled is False
 
 
-def test_no_points_returns_zero():
+def test_no_points_returns_zero(monkeypatch):
+    set_starting_points(monkeypatch, 0)
     f = Fighter(fighter_class="berserker")
-    f.unused_points = 0
     assert f.auto_distribute_stats() == 0
 
 
-def test_spends_all_unused_points():
+def test_spends_all_unused_points(monkeypatch):
+    set_starting_points(monkeypatch, 30)
     f = Fighter(fighter_class="berserker")
-    f.unused_points = 30
     spent = f.auto_distribute_stats()
     assert spent == 30
     assert f.unused_points == 0
 
 
-def test_berserker_strength_dominant():
+def test_berserker_strength_dominant(monkeypatch):
     """Berserker base 8/3/4 — STR should get the largest share."""
+    set_starting_points(monkeypatch, 60)
     f = Fighter(fighter_class="berserker")
     base = FIGHTER_CLASSES["berserker"]
-    f.unused_points = 60
     f.auto_distribute_stats()
     str_gain = f.strength - base["base_str"]
     agi_gain = f.agility - base["base_agi"]
@@ -51,11 +52,11 @@ def test_berserker_strength_dominant():
     assert 28 <= str_gain <= 36
 
 
-def test_tank_vitality_dominant():
+def test_tank_vitality_dominant(monkeypatch):
     """Tank base 3/2/10 — VIT should dominate."""
+    set_starting_points(monkeypatch, 60)
     f = Fighter(fighter_class="tank")
     base = FIGHTER_CLASSES["tank"]
-    f.unused_points = 60
     f.auto_distribute_stats()
     str_gain = f.strength - base["base_str"]
     agi_gain = f.agility - base["base_agi"]
@@ -63,11 +64,11 @@ def test_tank_vitality_dominant():
     assert vit_gain > str_gain and vit_gain > agi_gain
 
 
-def test_assassin_agility_dominant():
+def test_assassin_agility_dominant(monkeypatch):
     """Assassin base 4/8/3 — AGI should dominate."""
+    set_starting_points(monkeypatch, 60)
     f = Fighter(fighter_class="assassin")
     base = FIGHTER_CLASSES["assassin"]
-    f.unused_points = 60
     f.auto_distribute_stats()
     str_gain = f.strength - base["base_str"]
     agi_gain = f.agility - base["base_agi"]
@@ -75,11 +76,11 @@ def test_assassin_agility_dominant():
     assert agi_gain > str_gain and agi_gain > vit_gain
 
 
-def test_mercenary_balanced():
+def test_mercenary_balanced(monkeypatch):
     """Mercenary base 5/5/5 — distribution should be near-even."""
+    set_starting_points(monkeypatch, 30)
     f = Fighter(fighter_class="mercenary")
     base = FIGHTER_CLASSES["mercenary"]
-    f.unused_points = 30
     f.auto_distribute_stats()
     gains = [
         f.strength - base["base_str"],
@@ -90,11 +91,11 @@ def test_mercenary_balanced():
     assert max(gains) - min(gains) <= 1
 
 
-def test_vitality_distribution_grows_max_hp():
+def test_vitality_distribution_grows_max_hp(monkeypatch):
     """Allocating to VIT must lift max_hp (verifies distribute_point HP path
     is used, not direct stat assignment)."""
+    set_starting_points(monkeypatch, 20)
     f = Fighter(fighter_class="tank")
-    f.unused_points = 20
     hp_before = f.max_hp
     f.auto_distribute_stats()
     assert f.max_hp > hp_before
@@ -107,7 +108,7 @@ def test_vitality_distribution_grows_max_hp():
 def test_auto_unlock_buys_tier1_first(engine):
     """With 2 perk_points (1+1), only the two tier-1 perks unlock."""
     f = Fighter(fighter_class="mercenary")
-    f.perk_points = 2
+    set_perk_points(f, 2)
     engine.fighters.append(f)
     unlocked = engine._auto_unlock_perks(f)
     tiers = [p["tier"] for p in unlocked]
@@ -119,7 +120,7 @@ def test_auto_unlock_skips_unaffordable(engine):
     """7 points buys tier-1 (1+1) and tier-2 (2+2) — totals 6. Remainder
     1 point cannot afford tier-3 (cost 3), so is left over."""
     f = Fighter(fighter_class="tank")
-    f.perk_points = 7
+    set_perk_points(f, 7)
     engine.fighters.append(f)
     unlocked = engine._auto_unlock_perks(f)
     assert sum(p["cost"] for p in unlocked) == 6
@@ -130,7 +131,7 @@ def test_auto_unlock_only_own_class(engine):
     """A berserker with 100 perk_points only buys berserker perks (no
     cross-class auto-spending)."""
     f = Fighter(fighter_class="berserker")
-    f.perk_points = 100
+    set_perk_points(f, 100)
     engine.fighters.append(f)
     unlocked = engine._auto_unlock_perks(f)
     assert all(p["id"].startswith("berserk_") for p in unlocked)
@@ -139,7 +140,7 @@ def test_auto_unlock_only_own_class(engine):
 def test_auto_unlock_skips_already_owned(engine):
     """Owned perks are not re-purchased."""
     f = Fighter(fighter_class="mercenary")
-    f.perk_points = 2
+    set_perk_points(f, 2)
     f.unlocked_perks.append("merc_iron_will")  # tier-1, cost 1
     engine.fighters.append(f)
     unlocked = engine._auto_unlock_perks(f)
@@ -151,10 +152,10 @@ def test_auto_unlock_skips_already_owned(engine):
 # set_auto_distribute — toggle behavior
 # ---------------------------------------------------------------------------
 
-def test_toggle_on_immediately_distributes(engine):
+def test_toggle_on_immediately_distributes(engine, monkeypatch):
     """Turning on with pending unused_points spends them immediately."""
+    set_starting_points(monkeypatch, 12)
     f = Fighter(fighter_class="berserker")
-    f.unused_points = 12
     engine.fighters.append(f)
     engine.set_auto_distribute(0, True)
     assert f.auto_distribute_enabled is True
@@ -172,10 +173,10 @@ def test_toggle_off_does_not_redistribute(engine):
     assert f.strength == str_after
 
 
-def test_dead_fighter_toggle_skips_distribution(engine):
+def test_dead_fighter_toggle_skips_distribution(engine, monkeypatch):
     """Dead fighter: flag flips but distribution is skipped (no logs emitted)."""
+    set_starting_points(monkeypatch, 5)
     f = Fighter(fighter_class="mercenary")
-    f.unused_points = 5
     f.alive = False
     engine.fighters.append(f)
     engine.set_auto_distribute(0, True)
@@ -199,7 +200,6 @@ def test_upgrade_with_flag_off_keeps_pending_points(engine):
 def test_upgrade_with_flag_on_distributes(engine):
     """With flag on, level_up spends the new points automatically."""
     f = Fighter(fighter_class="mercenary")
-    f.unused_points = 0
     f.auto_distribute_enabled = True
     engine.fighters.append(f)
     engine.gold = 10**9

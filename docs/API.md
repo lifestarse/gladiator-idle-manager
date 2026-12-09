@@ -574,10 +574,12 @@ Fighter(name=None, level=1, fighter_class="mercenary")
 
 | Attribute       | Type   | Description                          |
 |-----------------|--------|--------------------------------------|
-| `strength`      | `int`  | STR stat (distributable)             |
-| `agility`       | `int`  | AGI stat (distributable)             |
-| `vitality`      | `int`  | VIT stat (distributable)             |
-| `unused_points` | `int`  | Unspent stat points                  |
+| `stat_alloc`    | `dict` | Points the player put into each primary stat (the saved fact) |
+| `strength`      | `int`  | Read-only: class `base_str` + `stat_alloc["strength"]` |
+| `agility`       | `int`  | Read-only: class `base_agi` + `stat_alloc["agility"]` |
+| `vitality`      | `int`  | Read-only: class `base_vit` + `stat_alloc["vitality"]` |
+| `unused_points` | `int`  | Read-only: `FIGHTER_STARTING_POINTS + (level-1) * points_per_level - sum(stat_alloc)`; negative = debt |
+| `perk_points`   | `int`  | Read-only: `level // PERK_POINT_EVERY_N_LEVELS` minus the current cost of unlocked perks |
 | `level`         | `int`  | Fighter level                        |
 | `alive`         | `bool` | `False` after permadeath             |
 | `injuries`      | `int`  | Current injury count (stacks death chance) |
@@ -614,7 +616,8 @@ Spend 1 unused point on a stat. If `"vitality"`, also heals the HP gained.
 
 #### `level_up()`
 
-Increment level, grant `points_per_level` unused points, heal to full HP.
+Increment level and heal to full HP. Grants nothing itself: `unused_points`
+and `perk_points` are computed from the level.
 
 **Returns:** `None`
 

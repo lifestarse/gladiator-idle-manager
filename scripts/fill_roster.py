@@ -44,13 +44,10 @@ def main():
         name = random.choice(names_pool)
         lvl = random.randint(1, 25)
         f = Fighter(name=name, fighter_class=cls, level=lvl)
-        # Distribute extra points from levels (points_per_level × levels)
-        extra_points = f.points_per_level * (lvl - 1)
-        # Spread across STR/AGI/VIT
-        for _ in range(extra_points):
-            stat = random.choice(['strength', 'agility', 'vitality'])
-            setattr(f, stat, getattr(f, stat) + 1)
-        f.unused_points = 0
+        # Spend every point the level earned, spread across STR/AGI/VIT.
+        while f.distribute_point(
+                random.choice(['strength', 'agility', 'vitality'])):
+            pass
         f.hp = f.max_hp
         # 30% chance of some injuries (to test rendering)
         if random.random() < 0.3:

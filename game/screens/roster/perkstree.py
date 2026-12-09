@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Perk tree RV data assembly — pure data builder, no screen state."""
 from ._screen_imports import *  # noqa: F401,F403
 from ._screen_imports import _m
@@ -83,12 +83,9 @@ def build_perk_tree_data(f, fighter_idx, expanded):
                 continue
 
             for cid, perk in tier_perks:
-                is_cross = (cid != f.fighter_class)
                 pid = perk["id"]
                 is_unlocked = pid in f.unlocked_perks
-                cost = perk["cost"]
-                if is_cross:
-                    cost = int(cost * perk.get("cross_class_cost_mult", 2.0))
+                cost = f.perk_unlock_cost(pid)
                 can_unlock = not is_unlocked and f.perk_points >= cost
                 if is_unlocked:
                     state = 'unlocked'

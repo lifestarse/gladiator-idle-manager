@@ -1,4 +1,4 @@
-# Build: 21
+# Build: 22
 """GameEngine _PersistenceReadMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module, _SAVE_MIGRATIONS, CURRENT_SAVE_VERSION
@@ -225,6 +225,10 @@ class _PersistenceReadMixin:
             pxp = 0
         self.player_xp = max(0, pxp)
         self.pending_level_ups = []
+        # The level is a milestone the player reached and is kept; the XP
+        # remainder is re-fitted to the current curve (a no-op unless the
+        # curve changed under the save).
+        self._roll_over_player_xp()
 
     def _applysave_counters(self, data):
         self.total_enchantments_applied = data.get("total_enchantments_applied", 0)
@@ -285,6 +289,10 @@ class _PersistenceReadMixin:
         self.fighters = [Fighter.from_dict(fd) for fd in fighters_data]
         # Refresh all items from JSON templates (updates stats from data files)
         self._migrate_all_items()
+        # hp is stored state bounded by a computed max_hp: re-apply the bound
+        # now that class data, constants and item templates are current.
+        for f in self.fighters:
+            f.cap_hp()
         # A run saved after its last fighter died (defeat popup not yet
         # confirmed, or a build that did not persist the flag): finish the
         # permadeath reset now. Handing out a fresh fighter on top of the

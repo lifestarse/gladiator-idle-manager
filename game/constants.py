@@ -1,4 +1,4 @@
-# Build: 25
+# Build: 26
 """
 Game-wide constants — replaces magic numbers scattered across the codebase.
 
@@ -127,6 +127,10 @@ FIGHTER_HP_PER_LEVEL = 5         # +5 HP per level above 1
 FIGHTER_ATK_PER_STR = 2          # +2 ATK per strength point
 FIGHTER_ATK_PER_LEVEL = 1        # +1 ATK per level above 1
 FIGHTER_STARTING_POINTS = 3      # unused stat points on creation
+# Primary stat -> the class-data key of its base value. A fighter's primary
+# stat is that class base plus the points the player put in (stat_alloc).
+FIGHTER_PRIMARY_STATS = {"strength": "base_str", "agility": "base_agi",
+                         "vitality": "base_vit"}
 
 # --- Crit / Dodge / Death (models.py) ---
 CRIT_K = 25                      # agility / (agility + K)
@@ -137,6 +141,9 @@ DODGE_DIMINISH_FACTOR = 0.6      # diminishing-returns exponent
 FIGHTER_CRIT_CAP = 0.95          # max crit chance for fighters
 FIGHTER_DODGE_CAP = 0.85         # max dodge chance for fighters
 PERK_POINT_EVERY_N_LEVELS = 5    # earn 1 perk point every N levels
+# Cost multiplier for a perk from another class's tree, unless the perk
+# carries its own cross_class_cost_mult.
+PERK_CROSS_CLASS_COST_MULT = 2.0
 
 DEATH_CHANCE_BASE = 0.05         # base death chance per injury check
 DEATH_CHANCE_CAP = 0.60          # hard cap on death chance

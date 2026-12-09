@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Forge upgrade + enchant tests.
 
 Covers the previously-untested paths:
@@ -12,6 +12,7 @@ import pytest
 from game.engine import GameEngine
 from game.constants import PLAYER_MAX_LEVEL
 import game.models as _m
+from tests._fighter_state import set_primary
 
 
 # Raised on the owner so the accessory's per-level HP bonus (a percentage
@@ -149,7 +150,7 @@ def test_upgrade_equipped_accessory_raises_owner_hp_by_the_gain(engine):
     engine.gold = 10**9
     engine.hire_gladiator("mercenary")
     fighter = engine.fighters[0]
-    fighter.vitality = HIGH_VITALITY
+    set_primary(fighter, vitality=HIGH_VITALITY)
     item = dict(tmpl)
     item["upgrade_level"] = 0
     fighter.equip_item(item)

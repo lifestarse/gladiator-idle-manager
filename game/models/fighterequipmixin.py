@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Fighter _FighterEquipMixin — equip/unequip + item stat totals."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -57,6 +57,5 @@ class _FighterEquipMixin:
         if not old:
             return None
         self.equipment[slot] = None
-        if self.hp > self.max_hp:
-            self.hp = self.max_hp
+        self.cap_hp()
         return old

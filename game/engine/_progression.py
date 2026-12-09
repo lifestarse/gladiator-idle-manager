@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """GameEngine _ProgressionMixin — extracted from monolithic engine.py.
 
 Also home to the player account level: XP, level-ups and the feature-unlock
@@ -53,6 +53,19 @@ class _ProgressionMixin:
         if amount <= 0 or self.player_level >= PLAYER_MAX_LEVEL:
             return 0
         self.player_xp += int(amount)
+        gained = self._roll_over_player_xp()
+        self._mark_dirty()
+        return gained
+
+    def _roll_over_player_xp(self):
+        """Carry player_xp over into levels while it covers the current
+        level's price; queue the gained levels. Returns levels gained.
+
+        Shared by award_player_xp and save loading: player_xp is the
+        remainder within the level, so a save whose remainder no longer fits
+        the current XP curve is normalized by the same rule that awards XP.
+        Idempotent — afterwards player_xp is below the next level's price.
+        """
         gained = 0
         while self.player_level < PLAYER_MAX_LEVEL:
             need = self.xp_for_level(self.player_level)
@@ -70,7 +83,6 @@ class _ProgressionMixin:
                 range(self.player_level - gained + 1, self.player_level + 1))
             _log.info("[PROGRESSION] player level %d (+%d)",
                       self.player_level, gained)
-        self._mark_dirty()
         return gained
 
     def is_unlocked(self, feature):

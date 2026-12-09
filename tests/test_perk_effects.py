@@ -1,4 +1,4 @@
-# Build: 4
+# Build: 5
 """Perk effect plumbing — covers the previously-dead types brought online:
 reduce_injury_severity, bonus_gold_pct, on_dodge_counter (incl. *_upgrade),
 plus the generic upgrade-replaces-base mechanism; and the second wave:
@@ -19,6 +19,7 @@ from game.engine import GameEngine
 from game.models import Fighter
 from game.data_loader import data_loader
 from tests import _perk_probe as probe
+from tests._fighter_state import set_primary
 
 
 @pytest.fixture(autouse=True)
@@ -175,7 +176,7 @@ def test_bonus_gold_pct_lifts_kill_reward(gold_fight_engine):
     enemy = mgr.state.enemies[0]
     base_reward = enemy.gold_reward
     # Set fighter attack absurdly high so the next attack one-shots.
-    f.strength = 10_000
+    set_primary(f, strength=10_000)
     eng.gold_before = eng.gold
     eng.battle_next_turn()
     earned = eng.gold - eng.gold_before
@@ -196,7 +197,7 @@ def test_no_bonus_perk_means_base_gold(gold_fight_engine):
     mgr = eng.battle_mgr
     enemy = mgr.state.enemies[0]
     base_reward = enemy.gold_reward
-    f.strength = 10_000
+    set_primary(f, strength=10_000)
     eng.gold_before = eng.gold
     eng.battle_next_turn()
     earned = eng.gold - eng.gold_before
@@ -220,7 +221,7 @@ def _setup_battle(tmp_save_path, fighter, seed=7):
 def test_apply_dodge_counter_retiarius_default(tmp_save_path):
     """Retiarius w/o extra perks: Net Mastery (0.50) must deal damage."""
     f = Fighter(fighter_class="retiarius")
-    f.strength = 100
+    set_primary(f, strength=100)
     eng = _setup_battle(tmp_save_path, f)
     mgr = eng.battle_mgr
     boss = mgr.state.enemies[0]
@@ -234,7 +235,7 @@ def test_apply_dodge_counter_retiarius_default(tmp_save_path):
 def test_apply_dodge_counter_riposte_scales_damage(tmp_save_path):
     """Riposte (0.75) deals more damage per swing than Net Mastery (0.50)."""
     f_base = Fighter(fighter_class="retiarius")
-    f_base.strength = 100
+    set_primary(f_base, strength=100)
     eng_b = _setup_battle(tmp_save_path, f_base)
     boss_b = eng_b.battle_mgr.state.enemies[0]
     boss_b.hp = 10**9
@@ -242,7 +243,7 @@ def test_apply_dodge_counter_riposte_scales_damage(tmp_save_path):
     base_dmg = 10**9 - boss_b.hp
 
     f_up = Fighter(fighter_class="retiarius")
-    f_up.strength = 100
+    set_primary(f_up, strength=100)
     f_up.unlocked_perks.append("ret_riposte")
     eng_u = _setup_battle(tmp_save_path + ".u", f_up)
     boss_u = eng_u.battle_mgr.state.enemies[0]
@@ -260,7 +261,7 @@ def test_apply_dodge_counter_riposte_scales_damage(tmp_save_path):
 def test_no_counter_for_class_without_perk(tmp_save_path):
     """Mercenary has no counter perk — calling the helper is a no-op."""
     f = Fighter(fighter_class="mercenary")
-    f.strength = 100
+    set_primary(f, strength=100)
     eng = _setup_battle(tmp_save_path, f)
     mgr = eng.battle_mgr
     boss = mgr.state.enemies[0]

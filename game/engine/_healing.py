@@ -1,4 +1,4 @@
-# Build: 6
+# Build: 7
 """GameEngine _HealingMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -95,8 +95,7 @@ class _HealingMixin:
             self.gold -= cost
             removed = f.injuries.pop(injury_idx)
             self.total_injuries_healed += 1
-            if f.hp > f.max_hp:
-                f.hp = f.max_hp
+            f.cap_hp()
             inj_name = data_loader.injuries_by_id.get(removed["id"], {}).get("name", "?")
             self._log_event("heal", fighter=f.name, injury=inj_name, gold=cost)
             self.save()

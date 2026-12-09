@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Shared rig for perk-effect battle tests.
 
 Used by tests/test_perk_effects.py and tests/test_perk_effect_registry.py:
@@ -10,6 +10,7 @@ game battle runs.
 import game.battle._resolve as _resolve_mod
 import game.models._combat as _combat_mod
 from game.models import Boss, Enemy, Fighter
+from tests._fighter_state import set_primary
 
 PROBE_PERK_ID = "__probe__"
 # Large enough that no probe hit kills it by accident.
@@ -42,19 +43,20 @@ def fix_rng(monkeypatch, roll):
 def give_effect(monkeypatch, fighter, effect):
     """Unlock a synthetic perk carrying `effect` on `fighter`.
 
-    Goes into the cached all-perks map, so it is read exactly like a real
+    Goes into the cached perk index, so it is read exactly like a real
     perk; monkeypatch removes it after the test. Call after the GameEngine
-    exists — engine wiring may rebuild that map."""
-    monkeypatch.setitem(Fighter._get_all_perks_map(), PROBE_PERK_ID,
-                        {"id": PROBE_PERK_ID, "effect": dict(effect)})
+    exists — engine wiring may rebuild that index. Free and owned by the
+    fighter's class, so it does not touch the perk_points balance."""
+    monkeypatch.setitem(
+        Fighter.perk_index(), PROBE_PERK_ID,
+        ({"id": PROBE_PERK_ID, "cost": 0, "effect": dict(effect)},
+         fighter.fighter_class))
     fighter.unlocked_perks.append(PROBE_PERK_ID)
     return fighter
 
 
 def fresh_fighter(fighter_class="mercenary", **stats):
-    f = Fighter(fighter_class=fighter_class)
-    for name, value in stats.items():
-        setattr(f, name, value)
+    f = set_primary(Fighter(fighter_class=fighter_class), **stats)
     f.hp = f.max_hp
     return f
 

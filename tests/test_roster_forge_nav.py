@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """Regression tests for the roster/forge audit fixes (2026-12).
 
 Screens are built without their kv, so the ids a flow needs are attached by
@@ -235,7 +235,7 @@ def test_roster_fast_path_skips_unchanged_tick(app, monkeypatch):
     rs.refresh_roster()
     rs.refresh_roster()
     assert rebuilds == [1]
-    engine.fighters[0].unused_points += 1            # shown as the "+" badge
+    engine.fighters[0].level_up()      # new points: shown as the "+" badge
     rs.refresh_roster()
     assert rebuilds == [1, 1]
 

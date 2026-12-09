@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Regression tests for the battle / passives / progress audit fixes.
 
 * enemy ATK/DEF modifiers (berserk, weaken, corruption) are derived in one
@@ -16,6 +16,7 @@ import pytest
 from game.battle import BattleState, BossModifierHandler, EnemyStatusTracker
 from game.battle._enchantments import _init_enemy_status, _trigger_enchantment
 from game.models import Enemy, Fighter
+from tests._fighter_state import add_primary
 
 
 def _modifier_defs():
@@ -142,8 +143,7 @@ def test_shield_lasts_duration_turns_of_a_real_fight(engine):
     squad = []
     for _ in range(3):
         f = Fighter(fighter_class="mercenary")
-        f.strength += 30
-        f.vitality += 30
+        add_primary(f, strength=30, vitality=30)
         f.hp = f.max_hp
         squad.append(f)
     engine.fighters[:] = squad

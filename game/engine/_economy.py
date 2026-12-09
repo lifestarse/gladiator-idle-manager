@@ -1,4 +1,4 @@
-# Build: 3
+# Build: 4
 """GameEngine _EconomyMixin — extracted from monolithic engine.py."""
 from game.engine._shared import *  # noqa: F401,F403
 from game.engine._shared import _m, _log, _ach_module
@@ -86,8 +86,7 @@ class _EconomyMixin:
             for f in self.fighters:
                 if f.alive and f.injuries:
                     f.injuries = []
-                    if f.hp > f.max_hp:
-                        f.hp = f.max_hp
+                    f.cap_hp()
             self.total_injuries_healed += total_injuries
             self._mark_dirty()
             self.save()

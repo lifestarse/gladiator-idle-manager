@@ -1,4 +1,4 @@
-# Build: 8
+# Build: 9
 """models._fighter — Fighter class + stats/equip/perks/serialize mixins."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -14,16 +14,15 @@ from .fighterserializemixin import _FighterSerializeMixin
 
 class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksMixin, _FighterSerializeMixin):
     def __init__(self, name=None, level=1, fighter_class=DEFAULT_FIGHTER_CLASS):
-        cls_data = fighter_class_data(fighter_class)
         self.name = name or random_fighter_name()
         self.fighter_class = fighter_class
         self.level = level
 
-        # Core stats (distributable)
-        self.strength = cls_data["base_str"]
-        self.agility = cls_data["base_agi"]
-        self.vitality = cls_data["base_vit"]
-        self.unused_points = FIGHTER_STARTING_POINTS
+        # Points the player put into each primary stat. This is the stored
+        # fact; strength/agility/vitality (class base + these), unused_points
+        # and perk_points are computed from facts and the current balance
+        # data — see _FighterStatsMixin / _FighterPerksMixin.
+        self.stat_alloc = dict.fromkeys(FIGHTER_PRIMARY_STATS, 0)
 
         # Class modifiers (crit_bonus, dodge_bonus, hp_mult, points_per_level)
         # are read live from the class definition — see _FighterStatsMixin.
@@ -36,7 +35,6 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         self.alive = True
         self.injuries = []  # list of {"id": "split_lip"} dicts
         self.kills = 0
-        self.perk_points = 0
         self.unlocked_perks = []  # list of perk IDs
         self.equipment = {"weapon": None, "armor": None, "accessory": None, "relic": None}
         self.on_expedition = False
@@ -45,7 +43,6 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         self.is_active = True
         # Stamina/Fatigue. Stamina drains per battle; once at 0, fatigue rises
         # in its place. Fatigue >= FATIGUE_MAX locks the fighter out of arena.
-        from game.constants import STAMINA_MAX
         self.stamina = STAMINA_MAX
         self.fatigue = 0
         # When True, level_up triggers engine.auto_distribute (stats by class
@@ -82,6 +79,11 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         else:
             self.fatigue = min(FATIGUE_MAX, self.fatigue + FATIGUE_GAIN_PER_BATTLE)
         # max_hp may have shrunk from new fatigue — keep current hp in bounds.
+        self.cap_hp()
+
+    def cap_hp(self):
+        """Keep hp within max_hp after anything that may have lowered it
+        (fatigue, an injury, unequipping, a balance change under a save)."""
         if self.hp > self.max_hp:
             self.hp = self.max_hp
 
@@ -149,36 +151,14 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
                     total += pen["value"]
         return min(total, 0.95)
 
-    _cached_all_perks_map = None
-
-    @classmethod
-    def _get_all_perks_map(cls):
-        """Cached {perk_id: perk_dict} from all classes."""
-        cache = cls._cached_all_perks_map
-        if cache is not None:
-            return cache
-        result = {}
-        for cls_data in FIGHTER_CLASSES.values():
-            for perk in cls_data.get("perk_tree", []):
-                result[perk["id"]] = perk
-        cls._cached_all_perks_map = result
-        return result
-
     def distribute_point(self, stat):
         """Spend 1 unused point on STR, AGI, or VIT. Returns True if success."""
-        if self.unused_points <= 0:
+        if self.unused_points <= 0 or stat not in FIGHTER_PRIMARY_STATS:
             return False
-        if stat == "strength":
-            self.strength += 1
-        elif stat == "agility":
-            self.agility += 1
-        elif stat == "vitality":
-            old_max = self.max_hp
-            self.vitality += 1
-            self.hp += self.max_hp - old_max
-        else:
-            return False
-        self.unused_points -= 1
+        old_max = self.max_hp
+        self.stat_alloc[stat] += 1
+        # Only vitality moves max_hp; the gained HP comes filled.
+        self.hp += self.max_hp - old_max
         return True
 
     def auto_distribute_stats(self):
@@ -203,11 +183,7 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         }
         spent = 0
         while self.unused_points > 0:
-            allocated = {
-                "strength": max(0, self.strength - base_str),
-                "agility": max(0, self.agility - base_agi),
-                "vitality": max(0, self.vitality - base_vit),
-            }
+            allocated = self.stat_alloc
             denom = sum(allocated.values()) + 1
             best_stat = max(
                 weights.keys(),
@@ -219,11 +195,12 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
         return spent
 
     def level_up(self):
-        """Level up: gain stat points based on class, perk point every 5 levels."""
+        """Level up and heal to full.
+
+        Nothing is granted here: unused_points and perk_points are computed
+        from the level, so the new level alone raises them.
+        """
         self.level += 1
-        self.unused_points += self.points_per_level
-        if self.level % PERK_POINT_EVERY_N_LEVELS == 0:
-            self.perk_points += 1
         self.hp = self.max_hp
 
     def heal(self):
@@ -241,8 +218,7 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
             severity_reduction_chance=self.get_perk_effects("reduce_injury_severity"),
         )
         self.injuries.append({"id": injury_id})
-        if self.hp > self.max_hp:
-            self.hp = self.max_hp
+        self.cap_hp()
         return False, injury_id
 
     def get_injury_heal_cost(self, injury_idx=0):
@@ -269,8 +245,7 @@ class Fighter(CombatUnit, _FighterStatsMixin, _FighterEquipMixin, _FighterPerksM
                 if is_permanent_injury(self._get_injury_data(inj["id"]))]
         healed = len(self.injuries) - len(keep)
         self.injuries = keep
-        if self.hp > self.max_hp:
-            self.hp = self.max_hp
+        self.cap_hp()
         return healed
 
     def cheapest_healable_injury_idx(self):

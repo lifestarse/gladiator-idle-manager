@@ -1,4 +1,4 @@
-# Build: 8
+# Build: 9
 """Fighter _FighterStatsMixin — derived atk/def/hp/crit/dodge from raw stats."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -30,6 +30,42 @@ class _FighterStatsMixin:
         # Class base plus the class passive's bonus_points (mercenary
         # Versatile: 3 + 1), read live like the modifiers above.
         return class_points_per_level(self.fighter_class)
+
+    # Primary stats and free stat points are functions of the stored facts
+    # (fighter_class, level, stat_alloc) and the CURRENT balance data — never
+    # stored, never read from a save. A rebalance of a class base or of
+    # points-per-level therefore reaches every existing fighter on its own,
+    # and no build can hand the same points out twice: the total budget
+    #   sum(primary) + unused_points == sum(class bases) + stat_points_earned
+    # holds by construction.
+    def _primary_stat(self, stat):
+        base = fighter_class_data(self.fighter_class)[FIGHTER_PRIMARY_STATS[stat]]
+        return base + self.stat_alloc[stat]
+
+    @property
+    def strength(self):
+        return self._primary_stat("strength")
+
+    @property
+    def agility(self):
+        return self._primary_stat("agility")
+
+    @property
+    def vitality(self):
+        return self._primary_stat("vitality")
+
+    @property
+    def stat_points_earned(self):
+        """Stat points this fighter has earned so far at the current balance."""
+        return (FIGHTER_STARTING_POINTS
+                + (self.level - 1) * self.points_per_level)
+
+    @property
+    def unused_points(self):
+        """Earned minus allocated. Negative after a nerf of points-per-level
+        under an already-invested fighter: a debt — nothing can be spent,
+        nothing is taken back, and later levels pay it off."""
+        return self.stat_points_earned - sum(self.stat_alloc.values())
 
     @property
     def total_strength(self):

@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Shared imports for game.models submodules.
 
 Every auto-split submodule (_fighter, _enemy, _combat, _data, _helpers,
@@ -33,7 +33,8 @@ from game.constants import (  # noqa: F401
     MAX_UPGRADE_COMMON, MAX_UPGRADE_UNCOMMON, MAX_UPGRADE_RARE,
     MAX_UPGRADE_EPIC, MAX_UPGRADE_LEGENDARY,
     ROLE_MULT, ROLE_STAT_MULT, STAT_BIAS_MULT,
-    PERK_POINT_EVERY_N_LEVELS,
+    PERK_POINT_EVERY_N_LEVELS, PERK_CROSS_CLASS_COST_MULT,
+    FIGHTER_PRIMARY_STATS, STAMINA_MAX, FATIGUE_MAX,
     FIGHTER_CRIT_CAP, FIGHTER_DODGE_CAP,
     SEVERITY_HEAL_THRESHOLD,
 )

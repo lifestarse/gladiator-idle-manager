@@ -1,4 +1,4 @@
-# Build: 2
+# Build: 3
 """Fine-grained golden traces of a battle — the instrument that makes a
 refactor of the combat hot path verifiable.
 
@@ -142,7 +142,6 @@ def _squad(engine, tier):
     fighters = []
     for name, cls, perks in _SQUAD:
         f = Fighter(name=name, level=_FIGHTER_LEVEL, fighter_class=cls)
-        f.unused_points = 0
         f.unlocked_perks = list(perks)
         for slot, item in _GEAR.items():
             f.equipment[slot] = dict(item)
