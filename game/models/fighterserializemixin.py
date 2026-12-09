@@ -1,4 +1,4 @@
-# Build: 9
+# Build: 10
 """Fighter _FighterSerializeMixin — to_dict / from_dict save round-trip."""
 from ._imports import *  # noqa: F401,F403
 from ._helpers import *  # noqa: F401,F403
@@ -38,6 +38,26 @@ def _stat_alloc_from_save(data, fighter_class):
         except (TypeError, ValueError, OverflowError):
             alloc[stat] = 0
     return alloc
+
+
+def _saved_number(value, default):
+    """A numeric field from the save, or `default` when it is corrupt.
+
+    Saves are hand-editable and older builds never validated these fields,
+    so null, a non-numeric string or NaN/inf must not abort the whole load
+    (the master build loaded such saves). A numeric string ("10") is kept.
+    """
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return value if math.isfinite(value) else default
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(number):
+        return default
+    return int(number) if number.is_integer() else number
 
 
 def _clamped(value, low, high):
@@ -123,13 +143,16 @@ class _FighterSerializeMixin:
         g.expedition_end = data.get("expedition_end", 0.0)
         g.is_active = data.get("is_active", True)
         # Stored state with balance-defined bounds: kept, only clamped.
-        g.stamina = _clamped(data.get("stamina", STAMINA_MAX), 0, STAMINA_MAX)
-        g.fatigue = _clamped(data.get("fatigue", 0), 0, FATIGUE_MAX)
+        g.stamina = _clamped(_saved_number(data.get("stamina"), STAMINA_MAX),
+                             0, STAMINA_MAX)
+        g.fatigue = _clamped(_saved_number(data.get("fatigue"), 0),
+                             0, FATIGUE_MAX)
         g.auto_distribute_enabled = data.get("auto_distribute_enabled", False)
-        # Last: max_hp reads most of the above. No hp key means full health.
-        # The upper bound is applied by the engine (Fighter.cap_hp) once
-        # the equipment has been refreshed from its templates.
-        g.hp = data.get("hp")
+        # Last: max_hp reads most of the above. No (or a corrupt) hp means
+        # full health. The upper bound is applied by the engine
+        # (Fighter.cap_hp) once the equipment has been refreshed from its
+        # templates.
+        g.hp = _saved_number(data.get("hp"), None)
         if g.hp is None:
             g.hp = g.max_hp
         return g

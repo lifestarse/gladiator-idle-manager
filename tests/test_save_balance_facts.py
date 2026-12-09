@@ -1,4 +1,4 @@
-# Build: 1
+# Build: 2
 """A save holds facts; everything computed from balance data is recomputed.
 
 Fighter facts: class, level, stat_alloc (points the player put into each
@@ -483,6 +483,36 @@ def test_stamina_and_fatigue_are_clamped_to_current_bounds(monkeypatch):
     fd.update(stamina=-5, fatigue=-1)
     f = Fighter.from_dict(fd)
     assert (f.stamina, f.fatigue) == (0, 0)
+
+
+@pytest.mark.parametrize("bad", [None, "abc", "", [], {}, float("nan"),
+                                 float("inf"), True])
+def test_corrupt_numbers_fall_back_instead_of_failing_the_load(bad):
+    fd = Fighter(fighter_class="tank").to_dict()
+    fd.update(stamina=bad, fatigue=bad, hp=bad)
+    f = Fighter.from_dict(fd)
+    assert (f.stamina, f.fatigue) == (STAMINA_MAX, 0)
+    assert f.hp == f.max_hp
+    f.cap_hp()  # the engine calls it during load; must not raise
+
+
+def test_numeric_strings_are_kept():
+    fd = Fighter(fighter_class="tank").to_dict()
+    fd.update(stamina="7", fatigue="3", hp="10")
+    f = Fighter.from_dict(fd)
+    assert (f.stamina, f.fatigue, f.hp) == (7, 3, 10)
+
+
+def test_engine_loads_a_save_with_corrupt_fighter_numbers(tmp_path, new_save):
+    data = copy.deepcopy(new_save)
+    for fd in data["fighters"]:
+        fd.update(stamina=None, fatigue="x", hp=None)
+    path = tmp_path / "corrupt.json"
+    path.write_text(json.dumps(data))
+    eng = GameEngine(save_path=str(path))
+    eng.load()
+    assert len(eng.fighters) == len(data["fighters"])
+    assert all(f.hp == f.max_hp for f in eng.fighters)
 
 
 def test_item_stats_come_from_the_template_not_the_save(tmp_path, new_save,
